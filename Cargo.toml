@@ -1,0 +1,28 @@
+[package]
+name = "oxc_transformer_napi"
+version = "0.152.0"
+edition = "2021"
+publish = false
+build = "src/rs/build.rs"
+
+[lib]
+path = "src/rs/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "3", features = ["napi9"] }
+napi-derive = "3"
+oxc_allocator = "0.152.0"
+oxc_ast = { version = "0.152.0", features = ["serialize"] }
+oxc_ast_visit = { version = "0.152.0", features = ["serialize"] }
+oxc_codegen = "0.152.0"
+oxc_diagnostics = "0.152.0"
+oxc_index = "5.0.0"
+oxc_parser = "0.152.0"
+oxc_semantic = "0.152.0"
+oxc_span = "0.152.0"
+oxc_syntax = "0.152.0"
+oxc_transformer = "0.152.0"
+
+[build-dependencies]
+napi-build = "2"

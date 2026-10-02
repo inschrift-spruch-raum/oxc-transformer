@@ -7,3 +7,6 @@ autoInstallPeers: false
 # install-time prepare hook is required. Keep native build approval narrow.
 allowBuilds:
   esbuild: true
+
+minimumReleaseAgeExclude:
+  - oxc-codegen-web@0.152.0

@@ -11,6 +11,7 @@
     "rewriteRelativeImportExtensions": true,
     "verbatimModuleSyntax": false,
     "strict": true,
+    "resolveJsonModule": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "noImplicitOverride": true,
@@ -20,5 +21,5 @@
     "types": ["node"],
     "ignoreDeprecations": "6.0"
   },
-  "include": ["src", "tests"]
+  "include": ["src/ts", "tests"]
 }

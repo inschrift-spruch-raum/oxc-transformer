@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>oxc-transformer browser smoke test</title>
+  </head>
+  <body data-status="running">
+    <h1>oxc-transformer browser smoke test</h1>
+    <pre id="results">Running the published package in this browser…</pre>
+    <script type="module">
+      const output = document.querySelector('#results')
+      const checks = []
+      function check(condition, message) {
+        if (!condition) {
+          throw new Error(message)
+        }
+        checks.push(message)
+      }
+      try {
+        const api = await import('oxc-transformer')
+        check(crossOriginIsolated, 'cross-origin isolation')
+        check(api.bindingTarget() === 'wasm32-wasi', 'single WASI binding')
+        const source =
+          'const marker = "😀"; const café = 10n; const match = /a+/gi; console.log(café)'
+        const parsed = await api.parse('browser.js', source, { range: true })
+        const sync = api.parseSync('browser.js', source, { range: true })
+        check(
+          parsed.errors.length === 0
+            && parsed.program.body.length === sync.program.body.length,
+          'async and sync WASM parsing',
+        )
+        const literalKinds = []
+        const edited = api.traverse(parsed.program, {
+          Identifier(path) {
+            if (path.node.name === 'café') {
+              path.node.name = 'answer'
+            }
+          },
+          Literal(path) {
+            if (
+              typeof path.node.value === 'bigint'
+              || path.node.value instanceof RegExp
+            ) {
+              literalKinds.push(typeof path.node.value)
+            }
+          },
+        })
+        check(
+          literalKinds.includes('bigint') && literalKinds.includes('object'),
+          'BigInt and RegExp literal revival',
+        )
+        const generated = await api.generate(edited, {
+          sourcemap: true,
+          sourceText: source,
+          sourceFilename: 'browser.js',
+        })
+        check(
+          generated.code.includes('answer = 10n')
+            && generated.map.sourcesContent[0] === source,
+          'JS AST edits and browser codegen/maps',
+        )
+        check(
+          api.parseSync('generated.js', generated.code).errors.length === 0,
+          'printed code reparses',
+        )
+        const order = []
+        const transformed = await api.transform(
+          'view.tsx',
+          'export const value: number = 42; const view = <div>{value}</div>',
+          {
+            semantic: true,
+            plugins: [
+              {
+                async run(program, context) {
+                  await Promise.resolve()
+                  check(
+                    context.semantic.symbols.some(
+                      (symbol) => symbol.name === 'value',
+                    ),
+                    'semantic snapshot in JS plugin realm',
+                  )
+                  order.push('first')
+                },
+                visitor: {
+                  Identifier(path) {
+                    if (path.node.name === 'value') {
+                      path.node.name = 'answer'
+                    }
+                  },
+                },
+              },
+              {
+                run() {
+                  order.push('second')
+                },
+              },
+            ],
+            lower: { target: 'es2020', jsx: 'automatic' },
+          },
+        )
+        check(
+          order.join(',') === 'first,second',
+          'ordered asynchronous plugins',
+        )
+        check(
+          transformed.errors.length === 0
+            && transformed.code.includes('const answer = 42')
+            && transformed.code.includes('react/jsx-runtime'),
+          'native TS/JSX lowering after JS edits',
+        )
+        check(
+          api.lowerSync('types.d.ts', 'declare const value: number').code
+            === '',
+          'synchronous native lowering',
+        )
+        const semantic = api.analyzeSync('browser.js', source)
+        const café = semantic.symbols.find((symbol) => symbol.name === 'café')
+        check(
+          source.slice(café.range.start, café.range.end) === 'café',
+          'UTF-16 semantic coordinates',
+        )
+        const directive = await api.generate(
+          api.parseSync(
+            'hash.js',
+            '#!/usr/bin/env node\n"use strict"; const value = 42',
+          ).program,
+        )
+        check(
+          directive.code.startsWith('#!/usr/bin/env node')
+            && directive.code.includes('"use strict"'),
+          'hashbang and directive printing',
+        )
+        document.body.dataset.status = 'passed'
+        output.textContent = JSON.stringify(
+          { status: 'passed', checks, code: transformed.code },
+          undefined,
+          2,
+        )
+      } catch (error) {
+        document.body.dataset.status = 'failed'
+        output.textContent = JSON.stringify(
+          {
+            status: 'failed',
+            checks,
+            error: String(error),
+            stack: error.stack,
+          },
+          undefined,
+          2,
+        )
+      }
+    </script>
+  </body>
+</html>
