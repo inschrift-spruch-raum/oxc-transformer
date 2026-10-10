@@ -7,9 +7,7 @@ use oxc_ast_visit::utf8_to_utf16::Utf8ToUtf16;
 use oxc_parser::{ParseOptions as OxcParseOptions, Parser};
 use oxc_semantic::SemanticBuilder;
 
-use crate::semantic::{
-    collect_diagnostics, source_type, source_type_name, AnalyzeOptions, Diagnostic,
-};
+use crate::semantic::{collect_diagnostics, source_type, source_type_name, Diagnostic};
 
 #[napi(object)]
 #[derive(Default)]
@@ -47,11 +45,8 @@ fn parse_impl(filename: &str, source_text: &str, options: ParseOptions) -> Parse
     let allocator = Allocator::default();
     let ty = source_type(
         filename,
-        &AnalyzeOptions {
-            lang: options.lang,
-            source_type: options.source_type,
-            include_unresolved: None,
-        },
+        options.lang.as_deref(),
+        options.source_type.as_deref(),
     );
     let parsed = Parser::new(&allocator, source_text, ty)
         .with_options(OxcParseOptions {

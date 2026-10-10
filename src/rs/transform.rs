@@ -9,7 +9,7 @@ use oxc_parser::Parser;
 use oxc_semantic::SemanticBuilder;
 use oxc_transformer::{JsxOptions, JsxRuntime, TransformOptions, Transformer};
 
-use crate::semantic::{collect_diagnostics, source_type, AnalyzeOptions, Diagnostic};
+use crate::semantic::{collect_diagnostics, source_type, Diagnostic};
 
 #[napi(object)]
 #[derive(Default)]
@@ -54,11 +54,8 @@ fn lower_impl(
     let allocator = Allocator::default();
     let ty = source_type(
         filename,
-        &AnalyzeOptions {
-            lang: options.lang,
-            source_type: options.source_type,
-            include_unresolved: None,
-        },
+        options.lang.as_deref(),
+        options.source_type.as_deref(),
     );
     let parsed = Parser::new(&allocator, source_text, ty).parse();
     let offsets = Utf8ToUtf16::new(source_text);

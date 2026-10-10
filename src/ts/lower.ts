@@ -7,12 +7,8 @@ import type {
   LowerResult as WasiLowerResult,
 } from '#wasm/transformer.wasi'
 
-import type { Diagnostic } from './types.ts'
-
 /** Native generated code, optional JSON source map, and Oxc diagnostics. */
-interface LowerResult extends Omit<WasiLowerResult, 'errors'> {
-  errors: Diagnostic[]
-}
+type LowerResult = WasiLowerResult
 
 /** Built-in Oxc TypeScript, JSX and ECMAScript lowering options. */
 interface LowerOptions extends Omit<WasiLowerOptions, 'target'> {

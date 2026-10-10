@@ -1,7 +1,16 @@
-import { createNode, parseSync, transform, traverse } from 'oxc-transformer'
+import {
+  analyzeSync,
+  createNode,
+  parseSync,
+  transform,
+  traverse,
+} from 'oxc-transformer'
 import type {
+  AnalyzeResult,
+  Diagnostic,
   IdentifierReference,
   Program,
+  SymbolRecord,
   TransformPlugin,
   Visitor,
 } from 'oxc-transformer'
@@ -31,9 +40,33 @@ async function testPublishedEntry(): Promise<void> {
   expect(result.code).toContain('const consumer = 42')
 }
 
+function testPublishedSemanticTypes(): void {
+  expect.hasAssertions()
+  const result: AnalyzeResult = analyzeSync(
+    'consumer.js',
+    'const answer = 42; answer',
+  )
+  const symbol: SymbolRecord | undefined = result.symbols.find(
+    (value) => value.name === 'answer',
+  )
+  const diagnostic: Diagnostic = {
+    severity: 'Error',
+    message: 'consumer',
+    labels: [],
+  }
+  expect(symbol?.name).toBe('answer')
+  expect(result.diagnostics).toStrictEqual([])
+  expect(diagnostic.severity).toBe('Error')
+}
+
 describe('published ESM and declaration entry', () => {
   it(
     'supports package self-reference and public typed node construction',
     testPublishedEntry,
+  )
+
+  it(
+    'resolves generated semantic types and the public symbol alias',
+    testPublishedSemanticTypes,
   )
 })

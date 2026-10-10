@@ -10,14 +10,11 @@ import type {
 } from '#wasm/transformer.wasi'
 
 import { deserializeProgram } from './ast.ts'
-import type { Diagnostic } from './types.ts'
 
 /** Oxc ESTree parsing result. All offsets use UTF-16 code units. */
-interface ParseResult extends Omit<WasiParseResult, 'astJson' | 'errors'> {
+interface ParseResult extends Omit<WasiParseResult, 'astJson'> {
   /** Mutable AST with the official Oxc node types. */
   program: Program
-  /** Parser diagnostics in the same shape as oxc-semantic. */
-  errors: Diagnostic[]
 }
 
 function decode(result: WasiParseResult): ParseResult {

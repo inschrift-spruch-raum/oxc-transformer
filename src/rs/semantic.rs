@@ -10,29 +10,41 @@ use oxc_semantic::SemanticBuilder;
 use oxc_span::{SourceType, Span};
 use oxc_syntax::{reference::ReferenceFlags, scope::ScopeFlags, symbol::SymbolFlags};
 
+/// Control how Oxc parses source and returns references.
 #[napi(object)]
 #[derive(Default)]
 pub struct AnalyzeOptions {
+    /// Language override that preserves the filename's module kind.
     #[napi(ts_type = "'js' | 'jsx' | 'ts' | 'tsx' | 'dts'")]
     pub lang: Option<String>,
+    /// Module kind override; otherwise inferred by Oxc.
     #[napi(ts_type = "'script' | 'module' | 'commonjs' | 'unambiguous'")]
     pub source_type: Option<String>,
+    /// Include references without a resolved symbol. Defaults to true.
     pub include_unresolved: Option<bool>,
 }
 
+/// Zero-based, end-exclusive UTF-16 code-unit offsets.
 #[napi(object)]
 pub struct Range {
+    /// Offset of the first code unit.
     pub start: u32,
+    /// Offset immediately after the last code unit.
     pub end: u32,
 }
 
+/// A diagnostic label with UTF-16 offsets into the analyzed source.
 #[napi(object)]
 pub struct DiagnosticLabel {
+    /// Explanation attached to this label, when supplied by Oxc.
     pub message: Option<String>,
+    /// Zero-based start offset.
     pub start: u32,
+    /// End-exclusive offset.
     pub end: u32,
 }
 
+/// Oxc diagnostic severity, projected for the WASI binding.
 #[napi(string_enum)]
 pub enum DiagnosticSeverity {
     Error,
@@ -40,61 +52,104 @@ pub enum DiagnosticSeverity {
     Advice,
 }
 
+/// Parser or semantic diagnostic in Oxc NAPI-compatible form.
 #[napi(object)]
 pub struct Diagnostic {
+    /// Oxc diagnostic severity, exposed as its generated string-literal union.
+    #[napi(ts_type = "`${DiagnosticSeverity}`")]
     pub severity: DiagnosticSeverity,
+    /// Main diagnostic message.
     pub message: String,
+    /// Source labels with UTF-16 offsets.
     pub labels: Vec<DiagnosticLabel>,
+    /// Suggested action, when Oxc provides one.
     pub help_message: Option<String>,
+    /// Rendered source excerpt, when available.
     pub codeframe: Option<String>,
 }
 
+/// One lexical scope in Oxc's semantic graph.
 #[napi(object)]
 pub struct Scope {
+    /// Scope ID within this result.
     pub id: u32,
+    /// Enclosing scope ID; absent for the root scope.
     pub parent_id: Option<u32>,
+    /// AST node ID that owns this scope.
     pub node_id: u32,
+    /// Oxc scope flags; empty when no bits are set.
     pub flags: Vec<String>,
+    /// IDs of symbols declared in this scope.
     pub symbol_ids: Vec<u32>,
 }
 
+/// A declared symbol and its resolved references.
 #[napi(object)]
 pub struct Symbol {
+    /// Symbol ID within this result.
     pub id: u32,
+    /// Declared name.
     pub name: String,
+    /// UTF-16 range of the declaration name.
     pub range: Range,
+    /// Scope containing the declaration.
     pub scope_id: u32,
+    /// AST node ID of the declaration.
     pub declaration_node_id: u32,
+    /// Oxc symbol flags; empty when no bits are set.
     pub flags: Vec<String>,
+    /// IDs of references resolved to this symbol.
     pub reference_ids: Vec<u32>,
+    /// Whether a reference writes to this symbol.
     pub is_mutated: bool,
+    /// Whether Oxc considers this symbol unused.
     pub is_unused: bool,
 }
 
+/// A use of an identifier in the analyzed source.
 #[napi(object)]
 pub struct Reference {
+    /// Reference ID within this result.
     pub id: u32,
+    /// Referenced name.
     pub name: String,
+    /// UTF-16 range of the identifier.
     pub range: Range,
+    /// AST node ID of this use.
     pub node_id: u32,
+    /// Scope containing this use.
     pub scope_id: u32,
+    /// Resolved symbol ID; absent when unresolved.
     pub symbol_id: Option<u32>,
+    /// Oxc reference flags; empty when no bits are set.
     pub flags: Vec<String>,
+    /// Whether no declaration resolved this reference.
     pub is_unresolved: bool,
 }
 
+/// JSON-compatible view of Oxc's semantic analysis.
 #[napi(object)]
 pub struct AnalyzeResult {
+    /// Parsed language and module kind, such as ts/module; definitions report dts.
     pub source_type: String,
+    /// Lexical scopes in the semantic graph.
     pub scopes: Vec<Scope>,
+    /// Declared symbols.
     pub symbols: Vec<Symbol>,
+    /// Identifier references, including unresolved ones by default.
     pub references: Vec<Reference>,
+    /// Parser and semantic diagnostics.
     pub diagnostics: Vec<Diagnostic>,
 }
 
-pub(crate) fn source_type(filename: &str, options: &AnalyzeOptions) -> SourceType {
+/// Infer grammar from the filename and the overrides shared by all source operations.
+pub(crate) fn source_type(
+    filename: &str,
+    lang: Option<&str>,
+    module_kind: Option<&str>,
+) -> SourceType {
     let inferred = SourceType::from_path(filename.replace('\\', "/")).ok();
-    let ty = match options.lang.as_deref() {
+    let ty = match lang {
         Some("js") => inferred
             .unwrap_or_else(SourceType::unambiguous)
             .with_javascript(true)
@@ -117,7 +172,7 @@ pub(crate) fn source_type(filename: &str, options: &AnalyzeOptions) -> SourceTyp
             .with_standard(true),
         _ => inferred.unwrap_or_default(),
     };
-    match options.source_type.as_deref() {
+    match module_kind {
         Some("script") => ty.with_script(true),
         Some("module") => ty.with_module(true),
         Some("commonjs") => ty.with_commonjs(true),
@@ -216,7 +271,11 @@ pub(crate) fn collect_diagnostics(
 
 fn analyze_impl(filename: &str, source_text: &str, options: AnalyzeOptions) -> AnalyzeResult {
     let allocator = Allocator::default();
-    let source_type = source_type(filename, &options);
+    let source_type = source_type(
+        filename,
+        options.lang.as_deref(),
+        options.source_type.as_deref(),
+    );
     let source = Utf8ToUtf16::new(source_text);
     let parser = Parser::new(&allocator, source_text, source_type).parse();
     let mut diagnostics = collect_diagnostics(parser.diagnostics, &source, filename, source_text);

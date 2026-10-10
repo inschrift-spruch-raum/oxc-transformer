@@ -80,6 +80,11 @@ TransformPlugin、TransformOptions 和结果类型。自有可选状态采用 un
 缺省属性；标准 ESTree 中的 null 子节点槽和 null 字面量不做转换，以免破坏
 官方 AST 兼容性。
 
+语义 DTO 类型复用自动生成的 WASI 声明，`SymbolRecord` 保留现有公开别名。
+字段和 JSDoc 统一在 Rust 中维护；AST 节点继续复用官方 @oxc-project/types。
+解析、语义分析和 lowering 共用文件名/语法推断，不依赖 includeUnresolved
+等分析专用选项。
+
 ### 解析
 
 ~~~ts

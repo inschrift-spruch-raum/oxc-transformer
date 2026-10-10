@@ -85,6 +85,12 @@ TransformPlugin, TransformOptions and result types. Public optional state uses
 undefined/absent properties. Standard ESTree null-valued child slots and literal
 values are preserved because changing them would break Oxc compatibility.
 
+Semantic DTO types are re-exported from the generated WASI declarations, with
+`SymbolRecord` retaining its public alias. Their fields and JSDoc have a single
+source in Rust; Oxc AST nodes continue to use the official @oxc-project/types.
+Parsing, analysis and lowering share filename/grammar inference without
+depending on analysis-only options such as includeUnresolved.
+
 ### Parsing
 
 parseSync(filename, sourceText, options?) returns:
