@@ -262,6 +262,10 @@ pnpm test
 pnpm pack --dry-run --json
 ~~~
 
+Playwright 固定为支持 Ubuntu 26.04 的 1.65.0。Linux CI 使用
+`pnpm exec playwright install --with-deps chromium` 安装 Chromium 及系统依赖。
+升级 Playwright 后需要重新安装 Chromium。
+
 源码构建需要 Rust >=1.97 和 threaded WASI target。JS 依赖使用 pnpm；如果
 需要 Python 工具，使用 uv。JS/类型声明产物在 dist/lib；单一 WASI 二进制
 及 Node/浏览器加载器、worker 在 dist/wasm。发布包只包含这些产物、文档和

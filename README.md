@@ -290,6 +290,10 @@ pnpm test
 pnpm pack --dry-run --json
 ~~~
 
+Playwright is pinned to 1.65.0 for Ubuntu 26.04 support. Linux CI installs Chromium
+and its system dependencies with `pnpm exec playwright install --with-deps chromium`.
+Reinstall Chromium after upgrading Playwright.
+
 Rust >=1.97 and the registered threaded WASI target are needed for source builds.
 Use pnpm for JS dependencies and uv for any Python tooling. Runtime/declaration
 output is built under dist/lib; the single threaded WASI artifact and its
