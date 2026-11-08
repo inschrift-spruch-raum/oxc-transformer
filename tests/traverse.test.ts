@@ -218,6 +218,28 @@ function testUnionDiscriminators(): void {
   expect(seen).toStrictEqual(['fn', 'named', 'Box', 'Inner'])
 }
 
+function testV8IntrinsicChildren(): void {
+  expect.hasAssertions()
+  const intrinsic = createNode('V8IntrinsicExpression', {
+    name: createNode('Identifier', { name: 'DebugPrint' }),
+    arguments: [createNode('Identifier', { name: 'value' })],
+  })
+  const { program } = parseSync('file.js', '')
+  program.body.push(
+    createNode('ExpressionStatement', { expression: intrinsic }),
+  )
+  const seen: string[] = []
+  traverse(program, {
+    V8IntrinsicExpression(path) {
+      expect(path.node).toBe(intrinsic)
+    },
+    Identifier(path) {
+      seen.push(path.node.name)
+    },
+  })
+  expect(seen).toStrictEqual(['DebugPrint', 'value'])
+}
+
 function testExpiredPath(): void {
   expect.hasAssertions()
   let saved: NodePath | undefined = undefined
@@ -262,6 +284,8 @@ describe('mutable Oxc ESTree traversal', () => {
     'narrows nodes whose official discriminator is a union',
     testUnionDiscriminators,
   )
+
+  it('visits V8 intrinsic names and arguments', testV8IntrinsicChildren)
 
   it('rejects mutations through expired paths', testExpiredPath)
 })

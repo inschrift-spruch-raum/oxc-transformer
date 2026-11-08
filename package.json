@@ -83,9 +83,9 @@
     "@types/node": "^22.20.0",
     "@vitest/browser-playwright": "4.1.11",
     "emnapi": "2.0.0-alpha.4",
-    "oxc-parser": "0.152.0",
+    "oxc-parser": "0.157.0",
     "oxc-semantic": "0.1.0",
-    "oxc-transform": "0.152.0",
+    "oxc-transform": "0.157.0",
     "oxfmt": "0.64.0",
     "oxlint": "1.76.0",
     "oxlint-tsgolint": "7.0.2001",
@@ -99,7 +99,7 @@
     "@emnapi/core": "2.0.0-alpha.4",
     "@emnapi/runtime": "2.0.0-alpha.4",
     "@napi-rs/wasm-runtime": "1.2.4",
-    "@oxc-project/types": "0.152.0",
+    "@oxc-project/types": "0.157.0",
     "oxc-codegen-web": "0.152.0"
   }
 }

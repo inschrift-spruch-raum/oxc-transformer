@@ -4,6 +4,9 @@ Verified on **October 2, 2026**, against registry metadata, published tarballs,
 and pinned upstream source. Scope: upstream capabilities only; no baseline/build
 inspection or implementation changes.
 
+The version tables below preserve that historical snapshot. For the current
+dependency pins and compatibility exceptions, see [Compatibility](../README.md#compatibility).
+
 ## Decision summary
 
 - **Editable Oxc ESTree can be printed directly in JS**, including TS/TSX.

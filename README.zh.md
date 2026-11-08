@@ -215,9 +215,11 @@ sourcemap、sourceText、sourceFilename。transform 自动提供原始源码和�
 
 ## 兼容性
 
-Rust crates、官方 parser/transform 测试依赖、@oxc-project/types、oxc-codegen-web
-统一固定到 **0.152.0**。oxc-semantic@0.1.0 使用 Oxc 0.151.0，源码语义接口的
-兼容性由测试覆盖，但不能把它的 ID 当作本库 JS AST 的对象 ID。
+Rust crates、官方 parser/transform 测试依赖和 @oxc-project/types 统一固定到
+**0.157.0**。第三方打印器 oxc-codegen-web 保留其最新发布的 **0.152.0**，并使用
+自身依赖的 0.152.0 类型；与当前 AST 的兼容性由修改/打印测试覆盖，不代表版本
+或 ABI 一致。oxc-semantic@0.1.0 使用 Oxc 0.151.0，源码语义接口的兼容性由测试
+覆盖，但不能把它的 ID 当作本库 JS AST 的对象 ID。
 
 测试对比官方 npm 绑定的 JS/TS AST、visitor keys、注释、字面量、Unicode
 位置、AST 配置和已支持的原生 lowering，并对比 oxc-semantic 的语义结果。
@@ -260,7 +262,7 @@ pnpm test
 pnpm pack --dry-run --json
 ~~~
 
-源码构建需要 Rust >=1.96 和 threaded WASI target。JS 依赖使用 pnpm；如果
+源码构建需要 Rust >=1.97 和 threaded WASI target。JS 依赖使用 pnpm；如果
 需要 Python 工具，使用 uv。JS/类型声明产物在 dist/lib；单一 WASI 二进制
 及 Node/浏览器加载器、worker 在 dist/wasm。发布包只包含这些产物、文档和
 LICENSE，不包含 .node、Cargo targets 或平台专用 npm 子包。

@@ -237,10 +237,13 @@ Use lower's own sourcemap when a map against the intermediate source is sufficie
 
 ## Compatibility
 
-Rust crates, official parser/transform test dependencies, @oxc-project/types and
-oxc-codegen-web are pinned to **0.152.0**. oxc-semantic@0.1.0 uses Oxc 0.151.0;
-the tested source-based semantic contract remains compatible. Its IDs must not
-be confused with this library's JS objects.
+Rust crates, official parser/transform test dependencies and @oxc-project/types
+are pinned to **0.157.0**. The third-party oxc-codegen-web printer remains at its
+latest published **0.152.0**, with its own 0.152.0 types dependency; compatibility
+with the current AST is covered by the mutation/printing tests, not a shared
+version or ABI guarantee. oxc-semantic@0.1.0 uses Oxc 0.151.0; the tested
+source-based semantic contract remains compatible. Its IDs must not be confused
+with this library's JS objects.
 
 Tests compare JS/TS ASTs, visitor keys, comments, literals, Unicode coordinates,
 AST dialect options and supported native lowering against official npm bindings,
@@ -287,7 +290,7 @@ pnpm test
 pnpm pack --dry-run --json
 ~~~
 
-Rust >=1.96 and the registered threaded WASI target are needed for source builds.
+Rust >=1.97 and the registered threaded WASI target are needed for source builds.
 Use pnpm for JS dependencies and uv for any Python tooling. Runtime/declaration
 output is built under dist/lib; the single threaded WASI artifact and its
 Node/browser loaders/workers are under dist/wasm. Only those release files,

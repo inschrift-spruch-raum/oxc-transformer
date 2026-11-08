@@ -7,7 +7,7 @@ import type {
 
 import keys from './visitor-keys.json'
 
-/** Child-field order from Oxc 0.152.0, excluding metadata and parent pointers. */
+/** Child-field order from Oxc 0.157.0, excluding metadata and parent pointers. */
 const visitorKeys: Readonly<Record<string, readonly string[]>> = Object.freeze(
   Object.fromEntries(
     Object.entries(keys).map(([type, children]) => [
