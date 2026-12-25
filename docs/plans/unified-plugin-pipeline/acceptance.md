@@ -11,7 +11,7 @@
 | R3 Rust/WASM `oxc_transform_*` 且尽量拆分 | WP-04、WP-06 | public pass capability table、descriptor options、官方行为对照及命名/导出检查。 |
 | R4 native `oxc_codegen` | WP-02、WP-05 | generated code 由 Rust Codegen；无 Web printer fallback；原生 comments/map 检查。 |
 | R5 删除 global visitor 与末尾 lower stage | WP-03、WP-05、WP-06 | TransformOptions 无 visitor/semantic/lower stages，旧能力由显式 plugins 表达，README/TS declarations 对齐。 |
-| R6 `oxc-from-estree` bridge | WP-01、WP-02、WP-05 | registry-resolved 版本、converter same-version AST round trip、comments/UTF16/native codegen。 |
+| R6 `oxc-from-estree` bridge | WP-01、WP-02、WP-05 | 锁定到 D7 授权的 GitHub 提交、converter same-version AST round trip、comments/UTF16/native codegen。 |
 | R7 Oxc 升级 | WP-01、WP-04、WP-06 | Cargo/pnpm direct pins、lockfiles、MSRV、WASI browser runtimes 和 pack manifest 统一到 0.164.0 compatibility set。 |
 
 ## 系统级场景
@@ -39,13 +39,19 @@ pnpm pack --dry-run --json
 
 Rust formatting 可用 `cargo fmt --check --manifest-path Cargo.toml`；WASI 编译由 `pnpm run build` 中现有 `build:wasm` 执行。Node 和 Chromium 必须通过项目 consumer/browser tests 或受控 smoke 验证，单靠声明检查不算。此计划撰写时没有运行实现验证命令。
 
+## 实测记录（2026-12-25）
+
+- 冻结安装、Rust 格式与锁定依赖检查、原生官方选择器用例、WASI/TypeScript 构建、TS 格式与严格 lint 通过。
+- Node 与真实 Chromium 共通过 12 个测试文件、70 个测试；公开混合链包含 JS、真实独立 WASM、官方 TS/可选链变换和后续语义读取。
+- 临时发布包冒烟覆盖 CommonJS、DTS、TSX、BOM、CRLF、astral Unicode、hashbang、数组空槽、BigInt、RegExp、普通注释、原始源码映射、错误短路和无效/循环 AST。另验证装饰器共享分组、正则隔离和 TypeScript 前置条件。
+- 打包 dry-run 包含一个 WASI 二进制、匹配的 Node/浏览器加载器、worker 与声明；不包含 Web printer 或平台原生绑定。
+
 ## 总体风险和退出条件
 
-- **Converter 不在 registry：**WP-01/WP-02 阻塞。需先发布 converter；若要改用 Git dependency 或内嵌源码，须用户另行授权调整 repo dependency policy。
+- **Converter 不在 registry：**已获用户授权按 D7 锁定该 GitHub 仓库的完整提交。其他依赖仍走 registry。
 - **Oxc pass 不可独立调用：**保留最小必要 `oxc_transform_*` grouping 并记录所需内部顺序；不得虚构独立功能或偷偷在 plugin list 外运行。
 - **Semantic 与 JS node 强关联：**没有同 transaction sidecar 时只承诺 snapshot DTO；不可把 native node IDs 解释成 ESTree object identity。
 - **source map 对新建节点：**合成/重置 span 没有原始映射。codegen 返回能力按真实 provenance 描述，不承诺映射精度回填。
 - **WASM source platform support：**任意 source 需要 caller resolver 且必须符合支持的 ABI/host imports；“任意来源”不代表任意二进制都自动兼容 Node 和 browser。
 
 ---
-

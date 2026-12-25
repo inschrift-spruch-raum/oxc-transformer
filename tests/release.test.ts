@@ -11,6 +11,7 @@ interface PackResult {
 }
 
 interface RootManifest {
+  version: string
   exports: Record<string, unknown>
   files: string[]
   main?: string
@@ -45,9 +46,10 @@ function isRootManifest(value: unknown): value is RootManifest {
   if (!isRecord(value)) {
     return false
   }
-  const { exports, files, napi } = value
+  const { exports, files, napi, version } = value
   return (
     isRecord(exports)
+    && typeof version === 'string'
     && isStringArray(files)
     && isRecord(napi)
     && isStringArray(napi.targets)
@@ -92,6 +94,7 @@ function testWasiTargetConfiguration(): void {
 
   const manifest = readJson('package.json', isRootManifest)
 
+  expect(manifest.version).toBe('0.2.0')
   expect(manifest.napi.targets).toStrictEqual(['wasm32-wasip1-threads'])
 }
 

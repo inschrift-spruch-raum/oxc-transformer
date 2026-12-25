@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { analyzeSync, lowerSync, parseSync } from '#src/index'
+import { analyzeSync, parseSync } from '#src/index'
 import type { AnalyzeOptions } from '#src/index'
 
 interface SourceCase {
@@ -79,17 +79,11 @@ function testSharedSourceOptions({
   expect.hasAssertions()
   const parsed = parseSync(filename, source, options)
   const analyzed = analyzeSync(filename, source, options)
-  const lowered = lowerSync(filename, source, { ...options, jsx: 'preserve' })
-  expect([parsed.errors, analyzed.diagnostics, lowered.errors]).toStrictEqual([
-    [],
-    [],
-    [],
-  ])
+  expect([parsed.errors, analyzed.diagnostics]).toStrictEqual([[], []])
   expect(parsed.sourceType).toBe(sourceType)
   expect(analyzed.sourceType).toBe(sourceType)
-  expect(lowered.code).not.toContain(': number')
 }
 
-describe('grammar inference shared by parsing, analysis and lowering', () => {
+describe('grammar inference shared by parsing and analysis', () => {
   it.each(sourceCases)('preserves $name', testSharedSourceOptions)
 })

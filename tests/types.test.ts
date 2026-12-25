@@ -6,7 +6,6 @@ import type {
   AnalyzeResult,
   Diagnostic,
   DiagnosticLabel,
-  LowerResult,
   ParseResult,
   Range,
   Reference,
@@ -18,7 +17,6 @@ import type {
   AnalyzeResult as WasiAnalyzeResult,
   Diagnostic as WasiDiagnostic,
   DiagnosticLabel as WasiDiagnosticLabel,
-  LowerResult as WasiLowerResult,
   ParseResult as WasiParseResult,
   Range as WasiRange,
   Reference as WasiReference,
@@ -41,7 +39,6 @@ function testNativeResultTypes(): void {
   expectTypeOf<ParseResult['errors']>().toEqualTypeOf<
     WasiParseResult['errors']
   >()
-  expectTypeOf<LowerResult>().toEqualTypeOf<WasiLowerResult>()
   expectTypeOf<Range>().toEqualTypeOf<Pick<Span, 'start' | 'end'>>()
   expectTypeOf<Diagnostic['severity']>().toEqualTypeOf<
     'Error' | 'Warning' | 'Advice'

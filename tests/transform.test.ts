@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest'
 import {
   createNode,
   generate,
+  oxc_transform_typescript,
   parseSync,
   transform,
   traverse,
 } from '#src/index'
+import type { PluginOutput } from '#src/index'
 
 const SOURCE = 'export const answer: number = 42; console.log(answer)'
 const ORIGINAL_LITERAL = 42
@@ -14,96 +16,79 @@ const ORIGINAL_LITERAL = 42
 async function testCustomVisitor(): Promise<void> {
   expect.hasAssertions()
   const result = await transform('file.ts', SOURCE, {
-    visitor: {
-      Identifier(path): void {
-        if (path.node.name === 'answer') {
-          path.node.name = 'result'
-        }
+    plugins: [
+      {
+        name: 'rewrite',
+        kind: 'js',
+        run({ program }): PluginOutput {
+          traverse(program, {
+            Identifier(path): void {
+              if (path.node.name === 'answer') {
+                path.node.name = 'result'
+              }
+            },
+            Literal(path) {
+              if (path.node.value === ORIGINAL_LITERAL) {
+                path.replaceWith(createNode('Literal', { value: 7, raw: '7' }))
+              }
+            },
+          })
+          return {}
+        },
       },
-      Literal(path) {
-        if (path.node.value === ORIGINAL_LITERAL) {
-          path.replaceWith(createNode('Literal', { value: 7, raw: '7' }))
-        }
-      },
-    },
-    lower: { target: 'es2020' },
+      oxc_transform_typescript(),
+    ],
   })
   expect(result.code).toContain('const result = 7')
   expect(result.code).toContain('console.log(result)')
   expect(result.code).not.toContain(': number')
   expect(result.errors).toStrictEqual([])
+  const [declaration] = result.program.body
+  expect(declaration?.type).toBe('ExportNamedDeclaration')
 }
 
-async function testDirectAstEdits(): Promise<void> {
+function testDirectAstEdits(): void {
   expect.hasAssertions()
   const parsed = parseSync(
     'file.ts',
     'type NumberBox = { value: number }; const café = "😀"',
   )
-  const output = await generate(
-    traverse(parsed.program, {
+  const output = generate({
+    filename: 'file.ts',
+    sourceText: 'type NumberBox = { value: number }; const café = "😀"',
+    program: traverse(parsed.program, {
       Identifier(path): void {
         if (path.node.name === 'café') {
           path.node.name = 'renamed'
         }
       },
     }),
-  )
+    comments: parsed.comments,
+    sourceType: parsed.sourceType,
+  })
   expect(output.code).toContain('NumberBox')
   expect(output.code).toContain('renamed')
   expect(parseSync('printed.ts', output.code).errors).toStrictEqual([])
-}
-
-async function testOrderedPlugins(): Promise<void> {
-  expect.hasAssertions()
-  const order: string[] = []
-  const result = await transform('file.js', 'const value = 1', {
-    semantic: true,
-    plugins: [
-      {
-        async run(program, context): Promise<void> {
-          const analysis = await Promise.resolve(context.semantic)
-          order.push('first')
-          expect(analysis?.symbols.map((symbol) => symbol.name)).toContain(
-            'value',
-          )
-          traverse(program, {
-            Identifier(path): void {
-              path.node.name = 'changed'
-            },
-          })
-        },
-      },
-      {
-        run(program): void {
-          order.push('second')
-          traverse(program, {
-            Identifier(path): void {
-              expect(path.node.name).toBe('changed')
-            },
-          })
-        },
-        visitor: {
-          Identifier(path): void {
-            path.node.name = 'finalValue'
-          },
-        },
-      },
-    ],
-  })
-  expect(order).toStrictEqual(['first', 'second'])
-  expect(result.code).toContain('finalValue')
 }
 
 async function testParserFailure(): Promise<void> {
   expect.hasAssertions()
   const visits: string[] = []
   const result = await transform('broken.ts', 'const =', {
-    visitor: {
-      enter(path) {
-        visits.push(path.node.type)
+    plugins: [
+      {
+        name: 'should-not-run',
+        kind: 'js',
+        run({ program }): PluginOutput {
+          traverse(program, {
+            enter(path) {
+              visits.push(path.node.type)
+            },
+          })
+          return {}
+        },
       },
-    },
+    ],
   })
   expect(visits).toStrictEqual([])
   expect(result.code).toBe('')
@@ -116,13 +101,15 @@ async function testPluginErrors(): Promise<void> {
     transform('file.js', 'value()', {
       plugins: [
         {
-          run(): void {
+          name: 'failure',
+          kind: 'js',
+          run(): never {
             throw new Error('plugin failed')
           },
         },
       ],
     }),
-  ).rejects.toThrow('plugin failed')
+  ).rejects.toThrow('Plugin failure at index 0 failed')
 }
 
 async function testSourceMap(): Promise<void> {
@@ -134,16 +121,6 @@ async function testSourceMap(): Promise<void> {
   expect(result.map?.sources).toStrictEqual(['file.js'])
   expect(result.map?.sourcesContent).toStrictEqual([source])
   expect(result.map?.mappings).not.toBe('')
-}
-
-async function testUncomposedMap(): Promise<void> {
-  expect.hasAssertions()
-  await expect(
-    transform('file.ts', SOURCE, {
-      codegen: { sourcemap: true },
-      lower: {},
-    }),
-  ).rejects.toThrow('cannot yet be composed')
 }
 
 async function testTsxGeneration(): Promise<void> {
@@ -165,26 +142,40 @@ async function testLiteralRoundTrip(): Promise<void> {
   expect(result.code).toContain('/a+/gi')
 }
 
+function testModuleAttributes(): void {
+  expect.hasAssertions()
+  const filename = 'ambient.d.ts'
+  const sourceText = 'declare module "x" with { type: "json" };'
+  const input = parseSync(filename, sourceText)
+  const output = generate({ filename, sourceText, ...input })
+  const reparsed = parseSync(filename, output.code)
+  const [declaration] = reparsed.program.body
+  expect(reparsed.errors).toStrictEqual([])
+  if (
+    declaration?.type !== 'TSModuleDeclaration'
+    || !('attributes' in declaration)
+  ) {
+    throw new Error('Expected a TypeScript module declaration with attributes')
+  }
+  expect(declaration.attributes).toBeDefined()
+  expect(output.code).toContain('type: "json"')
+}
+
 describe('custom JavaScript transformer', () => {
   it(
-    'edits identifiers and replaces nodes before native lowering',
+    'runs a JavaScript edit before the official TypeScript pass',
     testCustomVisitor,
   )
 
   it('prints edited ASTs directly, retaining TypeScript', testDirectAstEdits)
 
-  it(
-    'runs async plugin hooks sequentially with original-source semantics',
-    testOrderedPlugins,
-  )
+  it('preserves module attributes during native codegen', testModuleAttributes)
 
   it('does not run plugins after a parser failure', testParserFailure)
 
   it('propagates plugin exceptions', testPluginErrors)
 
   it('generates original-input source maps', testSourceMap)
-
-  it('rejects unimplemented map composition', testUncomposedMap)
 
   it('prints TSX without generic-arrow ambiguity', testTsxGeneration)
 

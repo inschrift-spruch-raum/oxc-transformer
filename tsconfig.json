@@ -2,6 +2,15 @@
   "extends": "@tsconfig/node24/tsconfig.json",
   "compilerOptions": {
     "target": "ES2024",
+    "lib": [
+      "ES2024",
+      "ESNext.Array",
+      "ESNext.Collection",
+      "ESNext.Error",
+      "ESNext.Iterator",
+      "ESNext.Promise",
+      "DOM"
+    ],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "sourceMap": true,

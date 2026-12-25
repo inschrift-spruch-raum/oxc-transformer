@@ -3,6 +3,7 @@ use std::{mem, sync::Arc};
 use napi::{bindgen_prelude::AsyncTask, Task};
 use napi_derive::napi;
 use oxc_allocator::Allocator;
+use oxc_ast::ast::Program;
 use oxc_ast_visit::utf8_to_utf16::Utf8ToUtf16;
 use oxc_diagnostics::{NamedSource, OxcDiagnostic, Severity};
 use oxc_parser::Parser;
@@ -263,7 +264,10 @@ pub(crate) fn collect_diagnostics(
     if values.peek().is_none() {
         return Vec::new();
     }
-    let named_source = Arc::new(NamedSource::new(filename, source_text.to_owned()));
+    let named_source = Arc::new(NamedSource::new(
+        filename.to_owned(),
+        source_text.to_owned(),
+    ));
     values
         .map(|value| diagnostic(value, source, &named_source))
         .collect()
@@ -278,7 +282,7 @@ fn analyze_impl(filename: &str, source_text: &str, options: AnalyzeOptions) -> A
     );
     let source = Utf8ToUtf16::new(source_text);
     let parser = Parser::new(&allocator, source_text, source_type).parse();
-    let mut diagnostics = collect_diagnostics(parser.diagnostics, &source, filename, source_text);
+    let diagnostics = collect_diagnostics(parser.diagnostics, &source, filename, source_text);
     if !diagnostics.is_empty() {
         return AnalyzeResult {
             source_type: source_type_name(parser.program.source_type),
@@ -289,15 +293,26 @@ fn analyze_impl(filename: &str, source_text: &str, options: AnalyzeOptions) -> A
         };
     }
 
+    analyze_program(
+        filename,
+        &parser.program,
+        options.include_unresolved.unwrap_or(true),
+    )
+}
+
+/// Analyze an existing Rust Program without reparsing.
+pub(crate) fn analyze_program(
+    filename: &str,
+    program: &Program<'_>,
+    include_unresolved: bool,
+) -> AnalyzeResult {
+    let source_text = program.source_text;
+    let source = Utf8ToUtf16::new(source_text);
     let semantic_return = SemanticBuilder::new_compiler()
         .with_build_nodes(true)
-        .build(&parser.program);
-    diagnostics.extend(collect_diagnostics(
-        semantic_return.diagnostics,
-        &source,
-        filename,
-        source_text,
-    ));
+        .build(program);
+    let diagnostics =
+        collect_diagnostics(semantic_return.diagnostics, &source, filename, source_text);
     let semantic = semantic_return.semantic;
     let scoping = semantic.scoping();
     let scopes = scoping
@@ -336,7 +351,6 @@ fn analyze_impl(filename: &str, source_text: &str, options: AnalyzeOptions) -> A
             }
         })
         .collect::<Vec<_>>();
-    let include_unresolved = options.include_unresolved.unwrap_or(true);
     let references = (0..scoping.references_len())
         .map(oxc_syntax::reference::ReferenceId::from_usize)
         .filter_map(|id| {
@@ -358,7 +372,7 @@ fn analyze_impl(filename: &str, source_text: &str, options: AnalyzeOptions) -> A
         })
         .collect();
     AnalyzeResult {
-        source_type: source_type_name(parser.program.source_type),
+        source_type: source_type_name(program.source_type),
         scopes,
         symbols,
         references,

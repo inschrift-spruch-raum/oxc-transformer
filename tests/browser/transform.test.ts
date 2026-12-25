@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest'
 import {
   bindingTarget,
   generate,
-  lowerSync,
+  oxc_transform_jsx,
+  oxc_transform_typescript,
   parse,
   parseSync,
   transform,
   traverse,
 } from '#src/index'
+import type { PluginOutput } from '#src/index'
 
 const TEST_TIMEOUT = 30_000
 
@@ -20,14 +22,24 @@ async function testBrowserPipeline(): Promise<void> {
     'browser.tsx',
     'const value: number = 42; const view = <div>{value}</div>',
     {
-      visitor: {
-        Identifier(path) {
-          if (path.node.name === 'value') {
-            path.node.name = 'answer'
-          }
+      plugins: [
+        {
+          name: 'rename',
+          kind: 'js',
+          run({ program }): PluginOutput {
+            traverse(program, {
+              Identifier(path) {
+                if (path.node.name === 'value') {
+                  path.node.name = 'answer'
+                }
+              },
+            })
+            return {}
+          },
         },
-      },
-      lower: { target: 'es2020', jsx: 'automatic' },
+        oxc_transform_typescript(),
+        oxc_transform_jsx(),
+      ],
     },
   )
   expect(result.errors).toStrictEqual([])
@@ -48,22 +60,24 @@ async function testBrowserInterop(): Promise<void> {
       }
     },
   })
-  const generated = await generate(edited, {
-    sourcemap: true,
-    sourceText: source,
-    sourceFilename: 'browser.js',
-  })
+  const generated = generate(
+    {
+      filename: 'browser.js',
+      sourceText: source,
+      program: edited,
+      comments: result.comments,
+      sourceType: result.sourceType,
+    },
+    { sourcemap: true },
+  )
   expect(generated.code).toContain('value = 10n')
   expect(generated.map?.sourcesContent).toStrictEqual([source])
   expect(parseSync('browser.js', generated.code).errors).toStrictEqual([])
-  expect(
-    lowerSync('browser.ts', 'const value: number = 42').errors,
-  ).toStrictEqual([])
 }
 
 describe('oxc-transformer browser custom plugins', () => {
   it(
-    'runs JS callbacks and WASM lowering in Chromium',
+    'runs JS callbacks and official transform plugins in Chromium',
     { timeout: TEST_TIMEOUT },
     testBrowserPipeline,
   )

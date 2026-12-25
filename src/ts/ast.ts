@@ -7,7 +7,7 @@ import type {
 
 import keys from './visitor-keys.json'
 
-/** Child-field order from Oxc 0.157.0, excluding metadata and parent pointers. */
+/** Child-field order from Oxc 0.164.0, excluding metadata and parent pointers. */
 const visitorKeys: Readonly<Record<string, readonly string[]>> = Object.freeze(
   Object.fromEntries(
     Object.entries(keys).map(([type, children]) => [
@@ -92,5 +92,94 @@ function deserializeProgram(json: string): Program {
   return value.node
 }
 
+/**
+ * Oxc emits a null raw spelling for synthetic literals. The converter expects
+ * it absent.
+ */
+const MAX_NATIVE_AST_DEPTH = 512
+const MAX_NATIVE_AST_NODES = 1_000_000
+const ROOT_DEPTH = 0
+const CHILD_DEPTH = 1
+
+function normalizeArray(
+  nodes: readonly unknown[],
+  normalize: (node: Node) => Node,
+): readonly unknown[] {
+  if (nodes.length > MAX_NATIVE_AST_NODES) {
+    return nodes
+  }
+  let copy: unknown[] | undefined = undefined
+  for (const [index, node] of nodes.entries()) {
+    let next = node
+    if (isNode(node)) {
+      next = normalize(node)
+    }
+    if (next !== node) {
+      // Mapping copies the array without turning invalid sparse slots into undefined.
+      copy ??= nodes.map((element) => element)
+      copy[index] = next
+    }
+  }
+  return copy ?? nodes
+}
+
+/** Normalize only the native transport representation, not the actual Program. */
+function forNativeProgram(program: Program): object {
+  const active = new WeakSet<Node>()
+  const converted = new WeakMap<Node, Node>()
+  let remaining = MAX_NATIVE_AST_NODES
+
+  function normalizeRaw(node: Node, depth: number): Node {
+    if (
+      depth > MAX_NATIVE_AST_DEPTH
+      || remaining <= ROOT_DEPTH
+      || active.has(node)
+    ) {
+      // Leave invalid structures intact so the converter reports their AST path.
+      return node
+    }
+    const cached = converted.get(node)
+    if (cached !== undefined) {
+      return cached
+    }
+    remaining -= CHILD_DEPTH
+    active.add(node)
+    let copy: Node | undefined = undefined
+    if (node.type === 'Literal' && node.raw === null) {
+      copy = { ...node }
+      Reflect.deleteProperty(copy, 'raw')
+    }
+    for (const key of visitorKeys[node.type] ?? []) {
+      const child: unknown = Reflect.get(node, key)
+      const nextDepth = depth + CHILD_DEPTH
+      let next = child
+      if (Array.isArray(child)) {
+        next = normalizeArray(child, (element) =>
+          normalizeRaw(element, nextDepth),
+        )
+      } else if (isNode(child)) {
+        next = normalizeRaw(child, nextDepth)
+      }
+      if (next !== child) {
+        copy ??= { ...node }
+        Reflect.set(copy, key, next)
+      }
+    }
+    active.delete(node)
+    const result = copy ?? node
+    converted.set(node, result)
+    return result
+  }
+
+  return normalizeRaw(program, ROOT_DEPTH)
+}
+
 export type { NodeOf }
-export { createNode, deserializeProgram, isNode, isRecord, visitorKeys }
+export {
+  createNode,
+  deserializeProgram,
+  forNativeProgram,
+  isNode,
+  isRecord,
+  visitorKeys,
+}

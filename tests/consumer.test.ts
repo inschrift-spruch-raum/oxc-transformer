@@ -1,6 +1,7 @@
 import {
   analyzeSync,
   createNode,
+  oxc_transform_typescript,
   parseSync,
   transform,
   traverse,
@@ -9,6 +10,7 @@ import type {
   AnalyzeResult,
   Diagnostic,
   IdentifierReference,
+  PluginOutput,
   Program,
   SymbolRecord,
   TransformPlugin,
@@ -30,11 +32,17 @@ async function testPublishedEntry(): Promise<void> {
       path.node.name = identifier.name
     },
   }
-  const plugin: TransformPlugin = { visitor }
+  const plugin: TransformPlugin = {
+    name: 'rename',
+    kind: 'js',
+    run({ program: current }): PluginOutput {
+      traverse(current, visitor)
+      return {}
+    },
+  }
   expect(traverse(program, visitor)).toBe(program)
   const result = await transform('consumer.ts', 'const answer: number = 42', {
-    plugins: [plugin],
-    lower: { target: 'es2020' },
+    plugins: [plugin, oxc_transform_typescript()],
   })
   expect(result.errors).toStrictEqual([])
   expect(result.code).toContain('const consumer = 42')

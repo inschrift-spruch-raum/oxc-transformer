@@ -39,25 +39,38 @@ export type {
 } from './types.ts'
 export type * from '@oxc-project/types'
 export type { NodeOf } from './ast.ts'
-export type { CodegenOptions, GenerateResult, SourceMap } from './generate.ts'
-export type { LowerOptions, LowerResult } from './lower.ts'
+export type {
+  CodegenOptions,
+  GenerateInput,
+  GenerateResult,
+  NativeCodegenOptions,
+  SourceMap,
+} from './generate.ts'
 export type { Comment, ParseOptions, ParseResult } from './parse.ts'
 export type {
-  TransformContext,
-  TransformOptions,
+  CallbackPlugin,
+  PluginInput,
+  PluginOutput,
+  SemanticSnapshot,
   TransformPlugin,
-  TransformResult,
-} from './transform.ts'
+} from './plugin-dispatch.ts'
+export type { TransformOptions, TransformResult } from './transform.ts'
 export type {
   NodePath,
   Visitor,
   VisitorCallback,
   VisitorHooks,
 } from './traverse.ts'
+export type {
+  PluginSourceResolver,
+  WasmPluginArtifact,
+  WasmPluginDescriptor,
+} from './wasm-plugin.ts'
 export { analyze, analyzeSync, bindingTarget, nativePlatform }
 export { createNode, isNode, visitorKeys } from './ast.ts'
 export { generate } from './generate.ts'
-export { lower, lowerSync } from './lower.ts'
+export * from './official-plugins.ts'
 export { parse, parseSync } from './parse.ts'
 export { transform } from './transform.ts'
 export { traverse } from './traverse.ts'
+export { createWasmPlugin } from './wasm-plugin.ts'

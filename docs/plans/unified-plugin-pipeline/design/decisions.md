@@ -26,7 +26,6 @@
 
 ## D7：converter crate 的 registry 条件
 
-**状态：待外部条件验证，影响 WP-01/WP-02。** 当前 converter repo manifest 宣告 package `oxc-from-estree 0.1.0`、`publish = true`、Oxc crates `=0.164.0`、`napi = "=3.17.0"`、Rust 1.98。GitHub repo 近期活跃但无 GitHub Releases；registry API/index 在调研时无法读取，故没有证据确认 crate 已公开发布。项目 AGENTS 要求从 registry 解析依赖。实现前必须以 `cargo info oxc-from-estree@0.1.0` 和 registry index/package 检查其已发布，并锁定与 0.164.0 对齐的 release；如未发布，需先完成 converter 仓库的 registry publish。若发布不可行，则需用户明确授权改变依赖来源约定后才能采用 Git commit 或维护本地 importer。
+**状态：指定转换器获准使用 GitHub 作为单一例外。** crates.io API 和官方稀疏索引连续三轮返回 404，`cargo info` 找不到 `oxc-from-estree@0.1.0`。用户明确授权使用该 GitHub 仓库，因此锁定 [提交 `3a3354dcb1258d7fbe5a643568d28eda162d2515`](https://github.com/inschrift-spruch-raum/oxc-from-estree/tree/3a3354dcb1258d7fbe5a643568d28eda162d2515)。其 manifest 与本项目 Oxc `=0.164.0`、napi `=3.17.0`、Rust 1.98 对齐；Cargo 锁文件记录同一提交，原生编译和线程式 WASI 构建均通过。其余依赖仍来自 registry，不使用 git 浮动引用、路径替代或打印重解析。
 
 ---
-

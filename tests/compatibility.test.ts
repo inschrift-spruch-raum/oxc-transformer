@@ -3,15 +3,15 @@ import {
   parseSync as officialParse,
 } from 'oxc-parser'
 import { analyzeSync as semanticAnalyze } from 'oxc-semantic'
-import { transformSync as officialTransform } from 'oxc-transform'
 import { describe, expect, it } from 'vitest'
 
 import {
   analyzeSync,
-  lower,
-  lowerSync,
+  oxc_transform_jsx,
+  oxc_transform_typescript,
   parse,
   parseSync,
+  transform,
   visitorKeys,
 } from '#src/index'
 
@@ -74,58 +74,57 @@ function testSemanticParseErrors(): void {
   expect(result.errors).not.toStrictEqual([])
 }
 
-function testOfficialLowering(): void {
+async function testOfficialTypeScriptPass(): Promise<void> {
   expect.hasAssertions()
-  const source = 'export const value: number = input?.answer ?? 42'
-  const options = { target: 'es2019', sourceType: 'module' } as const
-  const result = lowerSync('file.ts', source, options)
-  const official = officialTransform('file.ts', source, options)
-  expect(result.code).toBe(official.code)
+  const result = await transform('file.ts', 'export const value: number = 42', {
+    plugins: [oxc_transform_typescript()],
+  })
   expect(result.errors).toStrictEqual([])
+  expect(result.code).toContain('const value = 42')
+  expect(result.code).not.toContain(': number')
 }
 
-async function testAsyncLowering(): Promise<void> {
-  expect.hasAssertions()
-  const source = 'const value: number = 42'
-  const result = await lower('file.ts', source, { target: ['es2020'] })
-  expect(result).toStrictEqual(
-    lowerSync('file.ts', source, { target: 'es2020' }),
-  )
-}
-
-function testInvalidTargets(): void {
-  expect.hasAssertions()
-  expect(() =>
-    lowerSync('file.js', 'value()', { target: 'not-a-target' }),
-  ).toThrow('target')
-}
-
-function testNativeSourcemap(): void {
+async function testNativeSourcemap(): Promise<void> {
   expect.hasAssertions()
   const source = 'const café: string = "😀"'
-  const result = lowerSync('file.ts', source, { sourcemap: true })
+  const result = await transform('file.ts', source, {
+    plugins: [oxc_transform_typescript()],
+    codegen: { sourcemap: true },
+  })
   expect(result.errors).toStrictEqual([])
-  expect(result.map).toContain('file.ts')
-  expect(result.map).toContain('sourcesContent')
+  expect(result.map?.sources).toStrictEqual(['file.ts'])
+  expect(result.map?.sourcesContent).toStrictEqual([source])
 }
 
-function testDeclarationLowering(): void {
+async function testDeclarationTransform(): Promise<void> {
   expect.hasAssertions()
-  expect(lowerSync('file.d.ts', 'declare const value: number').code).toBe('')
+  const result = await transform('file.d.ts', 'declare const value: number', {
+    plugins: [oxc_transform_typescript()],
+  })
+  expect(result.code).toBe('')
 }
 
-function testJsxLowering(): void {
+async function testJsxPassOptions(): Promise<void> {
   expect.hasAssertions()
   const source = 'const view = <div>{value}</div>'
-  expect(lowerSync('view.tsx', source, { jsx: 'automatic' }).code).toContain(
-    'react/jsx-runtime',
-  )
-  expect(lowerSync('view.tsx', source, { jsx: 'classic' }).code).toContain(
-    'React.createElement',
-  )
-  expect(lowerSync('view.tsx', source, { jsx: 'preserve' }).code).toContain(
-    '<div>',
-  )
+  const automatic = await transform('view.tsx', source, {
+    plugins: [oxc_transform_typescript(), oxc_transform_jsx()],
+  })
+  const classic = await transform('view.tsx', source, {
+    plugins: [
+      oxc_transform_typescript(),
+      oxc_transform_jsx({ jsx: 'classic' }),
+    ],
+  })
+  const preserve = await transform('view.tsx', source, {
+    plugins: [
+      oxc_transform_typescript(),
+      oxc_transform_jsx({ jsx: 'preserve' }),
+    ],
+  })
+  expect(automatic.code).toContain('react/jsx-runtime')
+  expect(classic.code).toContain('React.createElement')
+  expect(preserve.code).toContain('<div>')
 }
 
 function testWindowsAndGrammarOptions(): void {
@@ -157,17 +156,16 @@ describe('official Oxc and oxc-semantic interoperability', () => {
 
   it('matches optional semantic parse diagnostics', testSemanticParseErrors)
 
-  it('matches the official native lowering pipeline', testOfficialLowering)
-
-  it('matches async and sync native lowering', testAsyncLowering)
-
-  it('rejects invalid targets', testInvalidTargets)
+  it('runs an explicit official TypeScript plugin', testOfficialTypeScriptPass)
 
   it('returns native source maps against its input source', testNativeSourcemap)
 
-  it('strips declaration files', testDeclarationLowering)
+  it(
+    'strips declaration files with the TypeScript plugin',
+    testDeclarationTransform,
+  )
 
-  it('lowers or preserves JSX', testJsxLowering)
+  it('applies configured JSX plugin options', testJsxPassOptions)
 
   it(
     'supports Windows filenames and CommonJS grammar',

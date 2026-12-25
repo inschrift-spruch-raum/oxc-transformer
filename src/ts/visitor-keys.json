@@ -177,7 +177,7 @@
   "TSMappedType": ["key", "constraint", "nameType", "typeAnnotation"],
   "TSMethodSignature": ["key", "typeParameters", "params", "returnType"],
   "TSModuleBlock": ["body"],
-  "TSModuleDeclaration": ["id", "body"],
+  "TSModuleDeclaration": ["id", "attributes", "body"],
   "TSNamedTupleMember": ["label", "elementType"],
   "TSNamespaceExportDeclaration": ["id"],
   "TSNonNullExpression": ["expression"],

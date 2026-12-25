@@ -5,11 +5,10 @@
 Custom JavaScript/TypeScript AST transforms backed by Oxc, for Node.js and the
 web. One package, one WASI binary, no platform-specific native addons.
 
-The parser, semantic builder and built-in lowering execute in Rust/WASM. Your
-plugins edit ordinary JavaScript objects using the official Oxc ESTree types and
-visitor keys. The pinned Node/web printer, **oxc-codegen-web**, prints those
-objects. It is a web-compatible fork of the official JS printer, not a native
-AST importer.
+The parser, semantic builder, official transform passes and code generator execute
+in Rust/WASM. JavaScript plugins receive ordinary mutable objects using the
+official Oxc ESTree types. Every plugin kind participates in one ordered pipeline;
+there is no implicit global visitor or transform pass.
 
 ## Install
 
@@ -26,25 +25,22 @@ or push anything as part of a local build.
 ## Custom transform
 
 ~~~ts
-import { createNode, transform } from 'oxc-transformer'
+import {
+  oxc_transform_jsx,
+  oxc_transform_optional_chaining,
+  oxc_transform_typescript,
+  transform,
+} from 'oxc-transformer'
 
-const result = await transform(
-  'config.ts',
-  'export const mode: string = "__BUILD_MODE__"',
+const result = await transform('input.tsx',
+  'type Props = { user?: { name: string } }\n' +
+  'export const View = (props: Props) => <p>{props.user?.name ?? "Guest"}</p>',
   {
-    visitor: {
-      Literal(path) {
-        if (path.node.value === '__BUILD_MODE__') {
-          path.replaceWith(
-            createNode('Literal', {
-              value: 'production',
-              raw: '"production"',
-            }),
-          )
-        }
-      },
-    },
-    lower: { target: 'es2020' },
+    plugins: [
+      oxc_transform_typescript(),
+      oxc_transform_optional_chaining(),
+      oxc_transform_jsx({ jsx: 'automatic', jsxImportSource: 'react' }),
+    ],
   },
 )
 
@@ -54,17 +50,17 @@ if (result.errors.length > 0) {
 console.log(result.code)
 ~~~
 
-The pipeline is **parse → global visitor → ordered plugins → print → optional
-native lowering**. With no lower option, TypeScript/JSX syntax is preserved.
-result.program is the edited **pre-lowering** AST. Parser errors return an empty
-code string without running plugins. Plugin/printer exceptions reject the
-promise; native parser/transform diagnostics are returned as errors.
+The pipeline is **parse → ordered plugins → native Oxc codegen**. Passes run only
+when listed in plugins; order is exactly the array order, including mixtures
+of JavaScript, caller-resolved WASM, and official Oxc passes. result.program is
+the final Program and result.sourceType is its final source mode. Parser or
+plugin diagnostics are returned in errors; parse errors return empty code
+without running plugins. Plugin and codegen exceptions reject the promise.
 
-transform and generate are asynchronous because the web printer loads its
-printing modes dynamically. There is deliberately no misleading synchronous
-custom-transform API. parseSync, analyzeSync and lowerSync are synchronous;
-parse, analyze and lower offload native work to WASI workers. JS callbacks always
-run in the caller's JS realm, not inside Rust or the WASI workers.
+transform is asynchronous because JavaScript plugins may be async. generate and
+official WASM passes run synchronously on the current thread; parse and analyze
+also have worker-backed async and synchronous variants. JavaScript callbacks
+run in the caller's JS realm.
 
 ## Exported interfaces
 
@@ -73,22 +69,23 @@ run in the caller's JS realm, not inside Rust or the WASI workers.
 | parse / parseSync | Rust parser → mutable Oxc ESTree Program, comments, errors, sourceType |
 | traverse | JS enter/exit traversal with typed mutable NodePath objects |
 | createNode / isNode / visitorKeys | Typed synthetic-node construction, discriminator recognition, official child-field order |
-| generate | Print an existing Oxc Program or Statement using oxc-codegen-web |
-| transform | Run custom JS visitors/plugins, optionally followed by native lowering |
-| lower / lowerSync | Native Oxc TS stripping, JSX and target lowering; optional minification/source map |
+| generate | Native Oxc codegen from Program, comments and source metadata; optional minify/source map |
+| transform | Parse, run the explicit ordered plugin list, then native codegen |
+| oxc_transform_* | Factories for individual official Oxc transform passes |
+| createWasmPlugin | Wrap a standalone WASM v1 plugin and optional caller-owned resolver |
 | analyze / analyzeSync | Source-based semantic snapshot, compatible with oxc-semantic |
 | bindingTarget / nativePlatform | Always wasm32-wasi |
 
 All node types are re-exported from @oxc-project/types. NodeOf<'Identifier'> and
 other discriminator-specific unions are available, as are NodePath, Visitor,
 TransformPlugin, TransformOptions and result types. Public optional state uses
-undefined/absent properties. Standard ESTree null-valued child slots and literal
-values are preserved because changing them would break Oxc compatibility.
+undefined/absent properties. Standard ESTree null-valued child slots, literal
+values, and raw: null metadata are preserved in public AST objects.
 
 Semantic DTO types are re-exported from the generated WASI declarations, with
 `SymbolRecord` retaining its public alias. Their fields and JSDoc have a single
 source in Rust; Oxc AST nodes continue to use the official @oxc-project/types.
-Parsing, analysis and lowering share filename/grammar inference without
+Parsing, analysis and native passes share filename/grammar inference without
 depending on analysis-only options such as includeUnresolved.
 
 ### Parsing
@@ -120,9 +117,10 @@ raw-transfer buffer or native arena handles.
 
 ### Traversal and mutation
 
-Visitors accept node-discriminator callbacks or enter/exit pairs, with optional
-global enter/exit hooks. The order is global enter → type enter → children →
-type exit → global exit. NodePath.node is narrowed by the visitor key.
+traverse(program, visitor) is an explicit helper for JavaScript plugins. It is
+not a transform option, and no visitor runs unless the plugin calls it. Visitors
+accept node-discriminator callbacks or enter/exit pairs. NodePath.node is
+narrowed by the visitor key.
 
 ~~~ts
 const edited = traverse(program, {
@@ -138,7 +136,13 @@ const edited = traverse(program, {
   },
 })
 
-const printed = await generate(edited)
+const printed = generate({
+  filename: 'input.js',
+  sourceText,
+  program: edited,
+  comments,
+  sourceType,
+})
 ~~~
 
 - replaceWith(node) updates the location; the replacement's children are visited
@@ -163,90 +167,104 @@ const printed = await generate(edited)
 
 ### Plugins and semantics
 
-Plugins run sequentially. Each plugin's run hook completes before its visitor;
-only then does the next plugin start. Hooks receive the original source, filename,
-comments and, with semantic: true, a semantic snapshot.
+Plugins run sequentially in array order. A JS plugin has the shape
+{ kind: 'js', name, run(input) }; input contains filename, original source,
+comments, the current Program and a fresh semantic snapshot of that Program.
+Return { program?, diagnostics? }; omitting program keeps the current one.
+Semantic analysis is prepared for each JS/WASM callback invocation against the
+exact Program it receives. Official native passes perform their own analysis.
 
 ~~~ts
 const result = await transform('input.ts', source, {
-  semantic: true,
-  plugins: [
-    {
-      name: 'inspect-and-edit',
-      async run(program, context) {
-        const symbols = await Promise.resolve(context.semantic?.symbols)
-        console.log(symbols)
-        traverse(program, {
-          Identifier(path) {
-            console.log(path.node.name, path.node.start)
-          },
-        })
-      },
+  plugins: [{
+    kind: 'js',
+    name: 'inspect-and-edit',
+    run({ program, semantic }) {
+      console.log(semantic.symbols)
+      traverse(program, {
+        Identifier(path) { console.log(path.node.name, path.node.start) },
+      })
+      return { program }
     },
-  ],
+  }],
 })
 ~~~
 
-The analysis is **not live**. Node/scope/symbol/reference IDs are local to that
-semantic result; they are not ESTree object IDs, nor stable handles across parse
-calls, mutations, versions or lowering. Reprint and analyze the new source when
-updated semantics are needed. No automatic hygienic renaming, binding repair or
-Babel-style scope maintenance is promised. Naively changing every Identifier can
-also change property names, labels, imports/exports or shadowed bindings.
+Semantic data is a read-only snapshot and does not update after mutation. Its
+node/scope/symbol/reference IDs belong only to that snapshot; they are not ESTree
+object IDs and are not stable across snapshots. Reprint and analyze the changed
+source when updated semantics are needed. No automatic hygienic renaming,
+binding repair or Babel-style scope maintenance is promised.
 
-### Native lowering
+### JavaScript and WASM plugins
+
+Import createWasmPlugin, then pass a standalone module, bytes, or a resolver you own:
 
 ~~~ts
-const output = lowerSync('input.tsx', source, {
-  target: ['es2020', 'chrome90'],
-  jsx: 'automatic',
-  jsxImportSource: 'react',
-  sourcemap: true,
+import { createWasmPlugin, transform } from 'oxc-transformer'
+
+const wasmPlugin = createWasmPlugin(
+  { kind: 'wasm', name: 'rewrite', source: wasmBytes, options: { mode: 'safe' } },
+)
+const result = await transform('input.ts', source, { plugins: [wasmPlugin] })
+~~~
+
+No URL, path, or registry resolution is performed by the package. A resolver is
+ordinary caller code and may fetch or read artifacts according to your policy.
+The v1 guest exports memory, oxc_plugin_abi_version() returning 1,
+oxc_plugin_alloc(byteLength) returning an i32 pointer, and
+oxc_plugin_transform(pointer, byteLength) returning an i64 packed response range.
+The guest imports nothing. Each invocation gets a fresh instance and linear
+memory; the adapter copies a validated JSON request and response. Both payloads
+are limited to 16 MiB, nesting to 128 levels, and values to 1,000,000. Memory
+must be unshared. These ABI checks and limits do not make untrusted guest code
+resource-safe: only run modules you trust, since there is no fuel or wall-clock
+budget. JavaScript plugins execute with the caller's normal JS privileges.
+
+### Official Oxc passes
+
+~~~ts
+const result = await transform('input.tsx', source, {
+  plugins: [
+    oxc_transform_typescript(),
+    oxc_transform_optional_chaining(),
+    oxc_transform_jsx({ jsx: 'automatic', jsxImportSource: 'react' }),
+  ],
+  codegen: { minify: true, sourcemap: true },
 })
 ~~~
 
-Supported options are lang, sourceType, target (a string or list; default esnext),
-jsx (automatic, classic, preserve; default automatic), jsxImportSource, minify,
-and sourcemap. A native source map is a JSON string mapped to **the exact source
-passed to lower**, not to an earlier custom-transform source. Declaration-file
-lowering produces empty code. Target syntax validation errors throw/reject.
-Generated helper/runtime imports still require their runtime dependencies;
-choosing a target is not a polyfill guarantee.
-
-This exposes a focused subset of oxc-transform's options, not a drop-in replacement
-for its full configuration. It does not directly import JS ESTree into Rust:
-transform prints edits, then reparses the printed source for native lowering.
-For a custom post-lowering pass, call lower first, check its errors, then pass
-its code to transform with the resulting JS/JSX grammar.
+Official factories correspond to individual Oxc passes, including TypeScript,
+optional chaining and JSX. Configure each factory with its supported pass options;
+for example JSX accepts jsx (automatic, classic, or preserve) plus documented
+runtime/pragma options. getOxcTargetFeatures reports feature gates for target
+names; it does not add or reorder passes. Native passes operate on the current
+native Program transaction and return diagnostics through errors.
 
 ### Code generation and maps
 
-generate accepts the web printer options: ts (defaults to true), jsx, indent,
-startingIndentLevel, sourcemap, sourceText and sourceFilename. transform supplies
-original sourceText/sourceFilename and infers TSX printing from the input.
-With sourcemap: true, generate requires sourceText; transform supplies it.
-Maps describe retained original spans; synthetic nodes with zero spans have no
-meaningful original location. Edited spans/ranges are not recalculated.
+generate({ filename, sourceText, program, comments, sourceType }, options?) uses
+native Oxc Codegen synchronously. Options are minify and sourcemap (both default
+false). It returns { code, map? }; the map is a parsed source-map object.
+transform passes the original source and filename through the pipeline to codegen.
+Maps refer to that source and retained spans; synthetic nodes with zero spans
+have no meaningful original location. Edited spans/ranges are not recalculated.
 
-**Current limitations:** the JS printer does not print the separately returned
-comments and does not offer minification. Comments remain available as metadata,
-but custom-transform output drops them. Use standalone native lower if native
-comment handling is required. Combining a custom source map with transform's
-lower stage is rejected rather than returning an incorrect, uncomposed map.
-Use lower's own sourcemap when a map against the intermediate source is sufficient.
+Original comments are passed to native codegen. Ordinary comments without a native owner are attached to the surrounding source-backed statement or the Program; inline placement can change after edits. Expression-scoped compiler annotations are not reassigned to unrelated nodes. Minification and source maps use native Oxc options.
 
 ## Compatibility
 
 Rust crates, official parser/transform test dependencies and @oxc-project/types
-are pinned to **0.157.0**. The third-party oxc-codegen-web printer remains at its
-latest published **0.152.0**, with its own 0.152.0 types dependency; compatibility
-with the current AST is covered by the mutation/printing tests, not a shared
-version or ABI guarantee. oxc-semantic@0.1.0 uses Oxc 0.151.0; the tested
+are pinned to **0.164.0**. Native Oxc Codegen imports the public ESTree Program
+with its comments and source metadata. The small ESTree-to-native converter is
+pinned to the exact upstream revision
+**3a3354dcb1258d7fbe5a643568d28eda162d2515**; this source pin is not a promise
+about other converter revisions. oxc-semantic@0.1.0 uses Oxc 0.151.0; the tested
 source-based semantic contract remains compatible. Its IDs must not be confused
 with this library's JS objects.
 
 Tests compare JS/TS ASTs, visitor keys, comments, literals, Unicode coordinates,
-AST dialect options and supported native lowering against official npm bindings,
+AST dialect options and supported native passes against official npm bindings,
 and semantic results against oxc-semantic. Node and Chromium tests cover custom
 mutation/printing. This is structural/source-interface compatibility, not a
 raw-memory ABI or an exposure of Rust VisitMut/Traverse trait objects. See
@@ -294,7 +312,7 @@ Playwright is pinned to 1.65.0 for Ubuntu 26.04 support. Linux CI installs Chrom
 and its system dependencies with `pnpm exec playwright install --with-deps chromium`.
 Reinstall Chromium after upgrading Playwright.
 
-Rust >=1.97 and the registered threaded WASI target are needed for source builds.
+Rust >=1.98 and the registered threaded WASI target are needed for source builds.
 Use pnpm for JS dependencies and uv for any Python tooling. Runtime/declaration
 output is built under dist/lib; the single threaded WASI artifact and its
 Node/browser loaders/workers are under dist/wasm. Only those release files,
