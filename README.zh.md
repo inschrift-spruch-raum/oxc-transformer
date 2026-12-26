@@ -259,12 +259,21 @@ Cross-Origin-Embedder-Policy: require-corp
 资源也需要符合隔离策略。Vitest/Vite 配置展示响应头，浏览器测试使用真实
 Chromium，而不是 DOM shim。浏览器不会选择原生 .node 包或 Node-only 打印器。
 
-不依赖自动启动器的 smoke 检查可执行以下命令，再用真实浏览器打开
-/tests/browser/smoke.html：
+### 变换并运行代码
+
+[浏览器示例](examples/browser/index.html) 在浏览器内变换 TypeScript、显示生成的
+JavaScript，再将它作为模块加载并调用 `double({ value: 21 })`，页面会显示结果 `42`。
+
+安装依赖和带线程的 WASI target 后，从仓库根目录构建并启动 Vite：
 
 ~~~sh
+pnpm run build
 pnpm exec vite --config vitest.config.ts --host 127.0.0.1 --port 5178 --strictPort
 ~~~
+
+打开 <http://127.0.0.1:5178/examples/browser/>。该服务会发送上面的跨源隔离响应头，
+不要从磁盘直接打开 HTML。示例只运行页面自带的可信代码；导入 `blob:` 模块不会
+隔离代码，站点的内容安全策略也可能禁止此类导入。
 
 ## 开发与发布检查
 

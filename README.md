@@ -288,12 +288,24 @@ third-party resources must also meet your isolation policy. The Vitest/Vite
 configuration demonstrates these headers and tests real Chromium, not a DOM shim.
 No separate native package or Node-only code generator is selected in browsers.
 
-For a launcher-independent smoke check, run the following and open
-/tests/browser/smoke.html in an actual browser:
+### Transform and run code
+
+The [browser example](examples/browser/index.html) transforms its TypeScript
+source in the browser, displays the generated JavaScript, then loads it as a
+module and calls `double({ value: 21 })`. The result shown on the page is `42`.
+
+From the repository root, after installing dependencies and the threaded WASI
+target, build the package and start Vite:
 
 ~~~sh
+pnpm run build
 pnpm exec vite --config vitest.config.ts --host 127.0.0.1 --port 5178 --strictPort
 ~~~
+
+Open <http://127.0.0.1:5178/examples/browser/>. This server supplies the
+isolation headers above; opening the HTML directly from disk does not.
+The example executes only its bundled, trusted source. Importing a `blob:`
+module does not sandbox it, and a site’s Content Security Policy may block it.
 
 ## Development and release checks
 

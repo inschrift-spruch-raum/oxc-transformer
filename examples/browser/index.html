@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Transform and run TypeScript with Oxc</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, sans-serif;
+      }
+
+      main {
+        max-width: 52rem;
+        margin: 2rem auto;
+        padding-inline: 1rem;
+      }
+
+      pre {
+        border: 1px solid GrayText;
+        border-radius: 0.5rem;
+        overflow: auto;
+        padding: 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Transform and run TypeScript</h1>
+      <p
+        >Convert a TypeScript module to JavaScript and run it in this
+        browser.</p
+      >
+      <h2>1. TypeScript source</h2>
+      <pre id="source"></pre>
+      <h2>2. Generated JavaScript</h2>
+      <pre id="generated"></pre>
+      <h2>3. Execution result</h2>
+      <pre id="result" role="status">Loading Oxc…</pre>
+    </main>
+    <script type="module">
+      const source = [
+        'type Counter = { value: number }',
+        '',
+        'export function double(counter?: Counter): number {',
+        '  return (counter?.value ?? 0) * 2',
+        '}',
+      ].join('\n')
+
+      const input = document.querySelector('#source')
+      const generated = document.querySelector('#generated')
+      const result = document.querySelector('#result')
+      input.textContent = source
+
+      try {
+        if (!globalThis.crossOriginIsolated) {
+          throw new Error(
+            'Cross-origin isolation is required. Serve this page with the documented COOP and COEP headers.',
+          )
+        }
+
+        const {
+          oxc_transform_typescript,
+          oxc_transform_optional_chaining,
+          oxc_transform_nullish_coalescing,
+          transform,
+        } = await import('oxc-transformer')
+        const { code, errors } = await transform('counter.ts', source, {
+          plugins: [
+            oxc_transform_typescript(),
+            oxc_transform_optional_chaining(),
+            oxc_transform_nullish_coalescing(),
+          ],
+        })
+        if (errors.length > 0) {
+          throw new Error(errors.map(({ message }) => message).join('\n'))
+        }
+        generated.textContent = code
+
+        // Run only trusted code. This module executes with the page’s privileges.
+        const moduleUrl = URL.createObjectURL(
+          new Blob([code], { type: 'text/javascript' }),
+        )
+        try {
+          const { double } = await import(/* @vite-ignore */ moduleUrl)
+          result.textContent = `double({ value: 21 }) = ${double({ value: 21 })}`
+        } finally {
+          URL.revokeObjectURL(moduleUrl)
+        }
+      } catch (error) {
+        result.textContent =
+          error instanceof Error ? error.message : String(error)
+      }
+    </script>
+  </body>
+</html>
