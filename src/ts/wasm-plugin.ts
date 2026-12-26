@@ -1,7 +1,7 @@
 import type {
-  CallbackPlugin,
   PluginInput,
   PluginOutput,
+  TransformPlugin,
 } from './plugin-dispatch.ts'
 import {
   MAX_PLUGIN_BYTES,
@@ -172,15 +172,15 @@ async function invoke<Source>(
  */
 function createWasmPlugin(
   descriptor: WasmPluginDescriptor<WasmPluginArtifact>,
-): CallbackPlugin
+): TransformPlugin
 function createWasmPlugin<Source>(
   descriptor: WasmPluginDescriptor<Source>,
   resolve: PluginSourceResolver<Source>,
-): CallbackPlugin
+): TransformPlugin
 function createWasmPlugin<Source>(
   descriptor: WasmPluginDescriptor<Source>,
   resolve?: PluginSourceResolver<Source>,
-): CallbackPlugin {
+): TransformPlugin {
   return {
     name: descriptor.name,
     kind: 'wasm',

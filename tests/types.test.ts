@@ -13,7 +13,10 @@ import type {
   SourceMap,
   SymbolRecord,
   TransformOptions,
+  TransformPlugin,
   TransformResult,
+  createWasmPlugin,
+  oxc_transform_typescript,
 } from '#src/index'
 import type {
   AnalyzeResult as WasiAnalyzeResult,
@@ -46,6 +49,12 @@ function testNativeResultTypes(): void {
     CodegenOptions | undefined
   >()
   expectTypeOf<PluginInput['semantic']>().toEqualTypeOf<SemanticSnapshot>()
+  expectTypeOf<
+    ReturnType<typeof createWasmPlugin>
+  >().toEqualTypeOf<TransformPlugin>()
+  expectTypeOf<
+    ReturnType<typeof oxc_transform_typescript>
+  >().toEqualTypeOf<TransformPlugin>()
   expectTypeOf<SemanticSnapshot['sourceType']>().toEqualTypeOf<
     WasiAnalyzeResult['sourceType']
   >()

@@ -63,9 +63,9 @@ oxc-transformer
 |       |-- 语义快照：SemanticSnapshot, Scope, SymbolRecord, Reference, Range
 |       |-- 诊断：Diagnostic, DiagnosticLabel
 |       |-- 代码生成选项与映射：CodegenOptions, SourceMap
-|       |-- 插件：TransformPlugin, CallbackPlugin, PluginInput, PluginOutput
+|       |-- 插件：TransformPlugin, PluginInput, PluginOutput
 |       |-- 独立 WASM：WasmPluginDescriptor, WasmPluginArtifact, PluginSourceResolver
-|       |-- 官方插件：OfficialTransformPlugin, OfficialTransformOptions, OfficialAssumptions, OfficialTargetFeatures
+|       |-- Oxc 工厂选项与目标查询：OfficialTransformOptions, OfficialAssumptions, OfficialTargetFeatures
 |       |-- 运行环境：BindingTarget
 |       `-- @oxc-project/types：*（例如 Node, Program, Span, IdentifierReference）
 `-- "./package.json"（包元数据）
@@ -125,7 +125,7 @@ interface TransformResult {
   `{ start, end }`。AST、注释、诊断标签和语义位置均使用零起点、末尾不含的 UTF-16 码元偏移，可直接用于
   `String.slice`。
 
-依据：[变换参数、结果和流水线](../src/ts/transform.ts)、[执行与诊断](../src/ts/plugin-dispatch.ts#L145-L214)、[解析选项](../src/rs/parse.rs#L12-L25)、[语法推断](../src/rs/semantic.rs#L146-L183)、[完整源码模式](../src/rs/semantic.rs#L383-L401)、[诊断与位置 DTO](../src/rs/semantic.rs#L28-L70)。
+依据：[变换参数、结果和流水线](../src/ts/transform.ts)、[执行与诊断](../src/ts/plugin-dispatch.ts)、[解析选项](../src/rs/parse.rs#L12-L25)、[语法推断](../src/rs/semantic.rs#L146-L183)、[完整源码模式](../src/rs/semantic.rs#L383-L401)、[诊断与位置 DTO](../src/rs/semantic.rs#L28-L70)。
 
 ### 代码生成与 source map
 
@@ -209,25 +209,31 @@ console.log(result.code, result.map?.sources)
 
 ## 插件与语义
 
-### 插件类型如何组成
+### 统一插件接口
 
 ```ts
-type TransformPlugin = CallbackPlugin | OfficialTransformPlugin
+interface TransformPlugin {
+  readonly name: string
+  readonly kind: 'js' | 'wasm'
+  readonly run: (input: PluginInput) => PluginOutput | Promise<PluginOutput>
+}
 ```
 
-| 来源       | 如何构造                                                           | 执行方式                                                         |
-| ---------- | ------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| JavaScript | `{ name, kind: "js", run }`，符合 `CallbackPlugin`                 | `run(input: PluginInput): PluginOutput \| Promise<PluginOutput>` |
-| 独立 WASM  | `createWasmPlugin(...)` 返回 `CallbackPlugin`，`kind: "wasm"`      | 通过同一个 `run` 入口调用独立模块                                |
-| 官方 Oxc   | `oxc_transform_*()` 返回 `OfficialTransformPlugin`，`kind: "wasm"` | 由流水线调用内部事务，在当前线程同步执行；没有公开的 `run`       |
+| 来源          | 如何构造                                                         |
+| ------------- | ---------------------------------------------------------------- |
+| JavaScript    | 编写 `{ name, kind: "js", run }`                                 |
+| 独立 WASM     | `createWasmPlugin(...)` 返回 `kind: "wasm"` 的 `TransformPlugin` |
+| 内置 Oxc 变换 | `oxc_transform_*()` 返回 `kind: "wasm"` 的 `TransformPlugin`     |
+
+`transform()` 按数组顺序调用每一项的 `run`，不按来源或 `kind` 改变顺序。
 
 回调的 `PluginInput` 有 `filename`、原始 `sourceText`、`comments`、当前可修改的
 `program` 以及为本次调用重新计算的 `semantic: SemanticSnapshot`。`PluginOutput`
 为
 `{ program?: Program; diagnostics?: readonly Diagnostic[] }`：不替换根的 JS 插件可以返回
-`{}`，但不能不返回结果对象。官方插件在自己的原生事务内分析当前 AST。
+`{}`，但不能不返回结果对象。内置 Oxc 变换可以在同一次 Rust 调用中完成语义分析和变换。
 
-依据：[插件类型](../src/ts/plugin-dispatch.ts#L7-L69)、[插件返回值校验与调度](../src/ts/plugin-dispatch.ts#L126-L199)、[官方事务](../src/rs/bridge.rs#L215-L271)。
+依据：[插件接口、结果校验和调度](../src/ts/plugin-dispatch.ts)、[原生分析与变换](../src/rs/bridge.rs#L216-L272)。
 
 ### 读取语义快照
 
@@ -247,11 +253,11 @@ type TransformPlugin = CallbackPlugin | OfficialTransformPlugin
 ### 独立 WASM 插件工厂
 
 ```ts
-createWasmPlugin(descriptor: WasmPluginDescriptor<WasmPluginArtifact>): CallbackPlugin
+createWasmPlugin(descriptor: WasmPluginDescriptor<WasmPluginArtifact>): TransformPlugin
 createWasmPlugin<Source>(
   descriptor: WasmPluginDescriptor<Source>,
   resolve: PluginSourceResolver<Source>,
-): CallbackPlugin
+): TransformPlugin
 ```
 
 描述对象包含
@@ -270,12 +276,12 @@ createWasmPlugin<Source>(
 ### 官方 Oxc 工厂与目标查询
 
 ```ts
-type OfficialFactory = (options?: OfficialTransformOptions) => OfficialTransformPlugin
+oxc_transform_typescript(options?: OfficialTransformOptions): TransformPlugin
 getOxcTargetFeatures(targets: string | readonly string[]): OfficialTargetFeatures
 ```
 
-树里的 35 个工厂都使用上面的 `OfficialFactory` 签名（`OfficialFactory`
-本身不是导出）。每个工厂只选择对应的单项或组合 pass。`getOxcTargetFeatures`
+树里的 35 个工厂都接收同样的可选配置并返回
+`TransformPlugin`。每个工厂只选择对应的单项或组合 pass。`getOxcTargetFeatures`
 例如可接收 `"es2019"`，返回
 `{ environment: string[]; standardDecorators: boolean }`：`environment`
 列出启用的环境特性对应的工厂名，不是插件实例或推荐运行顺序。查询不会新增或重排任何插件。
@@ -309,7 +315,7 @@ if (result.errors.length)
 console.log(result.code)
 ```
 
-依据：[官方工厂导出与目标查询](../src/ts/official-plugins.ts#L14-L51)、[35 个工厂名](../src/ts/official-plugins.ts#L93-L136)、[Rust 特性映射](../src/rs/official.rs#L72-L119)、[官方选项](../src/rs/bridge.rs#L125-L205)、[组合与执行约束](../src/rs/official.rs#L181-L295)。
+依据：[工厂和目标查询](../src/ts/official-plugins.ts)、[Rust 特性映射](../src/rs/official.rs#L72-L119)、[官方选项](../src/rs/bridge.rs#L125-L205)、[组合与执行约束](../src/rs/official.rs#L181-L295)。
 
 ## 运行环境与内部边界
 

@@ -157,10 +157,14 @@ console.log(result.code, result.map?.sources)
 
 ### 插件和语义分析
 
-插件严格按数组顺序执行。JavaScript 插件形式为 `{ kind: 'js', name, run(input) }`；
+所有插件都实现同一个 `TransformPlugin`：`{ name, kind, run(input) }`。
+直接编写的 JavaScript 插件用 `kind: 'js'`；`createWasmPlugin()` 和
+`oxc_transform_*()` 都返回 `kind: 'wasm'` 的 `TransformPlugin`。流水线按数组
+顺序调用 `run`，等待当前结果后再运行下一项。
+
 `input` 含文件名、原始源码、注释、当前 `program` 和为其新生成的 `semantic` 快照。
-返回 `{ program?, diagnostics? }`；省略 `program` 会保留当前对象。独立 WASM 插件
-在 JSON 请求中收到等效的 `program` 和 `semantic` 数据；官方原生 pass 自行分析。
+返回 `{ program?, diagnostics? }`；省略 `program` 会保留当前对象。独立 WASM
+适配器通过 JSON 请求传递这些字段；内置变换可以在同一次 Rust 调用中分析并修改当前 AST。
 
 ~~~ts
 import { transform } from 'oxc-transformer'
@@ -184,7 +188,7 @@ if (result.errors.length > 0) {
 
 语义数据是只读快照，AST 修改后不会自动更新。node/scope/symbol/reference ID
 只属于本次快照，不是 ESTree 对象 ID，也不能跨快照稳定复用。若要读取修改后的
-语义，在编辑插件之后安排另一个回调插件，它会收到基于编辑后 AST 的新快照。
+语义，在编辑插件之后安排一个读取 `semantic` 的插件，它会收到基于编辑后 AST 的新快照。
 本库不承诺自动卫生重命名、绑定修复或 Babel 式 scope 维护。
 
 ### JavaScript 与 WASM 插件

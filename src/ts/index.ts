@@ -25,7 +25,6 @@ export type { NodeOf } from './ast.ts'
 export type { CodegenOptions, SourceMap } from './generate.ts'
 export type { Comment } from './parse.ts'
 export type {
-  CallbackPlugin,
   PluginInput,
   PluginOutput,
   SemanticSnapshot,

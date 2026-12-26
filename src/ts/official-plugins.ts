@@ -5,22 +5,15 @@ import type {
 } from '#wasm/transformer.wasi'
 
 import { deserializeProgram, forNativeProgram } from './ast.ts'
-import { nativeTransaction } from './plugin-dispatch.ts'
-import type {
-  NativePluginResult,
-  OfficialTransformPlugin,
-} from './plugin-dispatch.ts'
+import { createScopedWasmPlugin } from './plugin-dispatch.ts'
+import type { TransformPlugin } from './plugin-dispatch.ts'
 
-type OfficialFactory = (
-  options?: OfficialTransformOptions,
-) => OfficialTransformPlugin
+type OfficialFactory = (options?: OfficialTransformOptions) => TransformPlugin
 
 function factory(pass: string): OfficialFactory {
   const name = `oxc_transform_${pass}`
-  return (options) => ({
-    name,
-    kind: 'wasm',
-    [nativeTransaction](input): NativePluginResult {
+  return (options) =>
+    createScopedWasmPlugin(name, (input) => {
       const { filename, sourceText, program, comments, sourceMode } = input
       const result = transformAstSync(
         filename,
@@ -36,8 +29,7 @@ function factory(pass: string): OfficialFactory {
         sourceMode: result.sourceType,
         diagnostics: result.errors,
       }
-    },
-  })
+    })
 }
 
 /** Oxc feature gates for the requested target; not a runnable plugin sequence. */
@@ -95,7 +87,6 @@ export type {
   OfficialTargetFeatures,
   OfficialTransformOptions,
 } from '#wasm/transformer.wasi'
-export type { OfficialTransformPlugin } from './plugin-dispatch.ts'
 export {
   getOxcTargetFeatures,
   typeScript as oxc_transform_typescript,

@@ -177,12 +177,16 @@ console.log(result.code, result.map?.sources)
 
 ### Plugins and semantics
 
-Plugins run sequentially in array order. A JS plugin has the shape
-`{ kind: 'js', name, run(input) }`; `input` contains the filename, original
-source, comments, the current `program`, and its fresh `semantic` snapshot.
-Return `{ program?, diagnostics? }`; omitting `program` keeps the current one.
-The standalone WASM plugin receives equivalent `program` and `semantic` data in
-its JSON request. Official native passes perform their own semantic analysis.
+Every plugin implements `TransformPlugin`: `{ name, kind, run(input) }`.
+Use `kind: 'js'` for a JavaScript callback. Both `createWasmPlugin()` and the
+`oxc_transform_*()` factories return a `TransformPlugin` with `kind: 'wasm'`.
+The pipeline calls `run` in array order and awaits each result.
+
+`input` contains the filename, original source, comments, the current `program`,
+and its fresh `semantic` snapshot. Return `{ program?, diagnostics? }`;
+omitting `program` keeps the current one. The standalone WASM adapter sends
+these input fields in its JSON request. Built-in Oxc passes can analyze and
+transform the current program in one Rust call.
 
 ~~~ts
 import { transform } from 'oxc-transformer'
@@ -207,9 +211,9 @@ if (result.errors.length > 0) {
 Semantic data is a read-only snapshot and does not update after mutation. Its
 node/scope/symbol/reference IDs belong only to that snapshot; they are not ESTree
 object IDs and are not stable across snapshots. If you need updated semantics,
-place another callback plugin after the edit; it receives a fresh snapshot of
-the edited program. No automatic hygienic renaming, binding repair or
-Babel-style scope maintenance is promised.
+place a plugin that reads `semantic` after the edit; it receives a fresh
+snapshot of the edited program. No automatic hygienic renaming, binding repair
+or Babel-style scope maintenance is promised.
 
 ### JavaScript and WASM plugins
 

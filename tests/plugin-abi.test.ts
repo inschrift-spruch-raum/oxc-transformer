@@ -20,6 +20,7 @@ const sourceText =
 async function testMixedPublicPipeline(): Promise<void> {
   expect.hasAssertions()
   const order: string[] = []
+  const typescript = oxc_transform_typescript()
   const wasm = createWasmPlugin(
     { name: 'identity', kind: 'wasm', source: 'fixture' },
     (source): ReturnType<typeof createPluginAbiV1> => {
@@ -38,9 +39,6 @@ async function testMixedPublicPipeline(): Promise<void> {
           expect(input.filename).toBe(filename)
           expect(input.sourceText).toBe(sourceText)
           expect(input.comments).toHaveLength(EXPECTED_COMMENTS)
-          expect(input.semantic.symbols.map(({ name }) => name)).toContain(
-            'original',
-          )
           traverse(input.program, {
             Identifier(path) {
               if (path.node.name === 'original') {
@@ -48,17 +46,28 @@ async function testMixedPublicPipeline(): Promise<void> {
               }
             },
           })
+          // Reading after the edit still observes the invocation’s input.
+          expect(input.semantic.symbols.map(({ name }) => name)).toContain(
+            'original',
+          )
           return {}
         },
       },
       wasm,
-      oxc_transform_typescript(),
+      {
+        ...typescript,
+        async run(input): Promise<PluginOutput> {
+          order.push('typescript')
+          return { ...(await typescript.run(input)) }
+        },
+      },
       oxc_transform_optional_chaining(),
       {
         name: 'verify-freshness',
         kind: 'js',
         run(input): PluginOutput {
           order.push('after')
+          expect(input.semantic.sourceType).toBe('js/module')
           expect(input.semantic.symbols.map(({ name }) => name)).toContain(
             'changed',
           )
@@ -78,7 +87,7 @@ async function testMixedPublicPipeline(): Promise<void> {
     ],
   })
 
-  expect(order).toStrictEqual(['before', 'wasm', 'after'])
+  expect(order).toStrictEqual(['before', 'wasm', 'typescript', 'after'])
   expect(result.errors).toStrictEqual([])
   expect(result.code).toContain('const changed =')
   expect(result.code).not.toContain('?.')
@@ -87,7 +96,7 @@ async function testMixedPublicPipeline(): Promise<void> {
 
 describe('public unified transform plugins', () => {
   it(
-    'refreshes semantics across JS, real WASM and official passes before codegen',
+    'runs JS, standalone WASM and wrapped built-in plugins through one callback',
     { timeout: TEST_TIMEOUT },
     testMixedPublicPipeline,
   )

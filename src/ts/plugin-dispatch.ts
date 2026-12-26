@@ -24,7 +24,7 @@ interface PluginStage extends PluginSource {
   readonly sourceMode: string
 }
 
-/** One invocation, for either JavaScript or a WASM adapter. */
+/** Input to one invocation of any plugin. */
 interface PluginInput extends PluginSource {
   /** Mutable ESTree Program; replace it by returning another Program. */
   readonly program: Program
@@ -38,35 +38,63 @@ interface PluginOutput {
   readonly diagnostics?: readonly Diagnostic[]
 }
 
-/** Direct JavaScript or caller-resolved standalone WASM plugin. */
-interface CallbackPlugin {
+/** One entry in the ordered pipeline, regardless of how it was created. */
+interface TransformPlugin {
   readonly name: string
   readonly kind: 'js' | 'wasm'
   readonly run: (input: PluginInput) => PluginOutput | Promise<PluginOutput>
 }
 
-const nativeTransaction = Symbol('Oxc official plugin transaction')
-
-interface NativePluginResult {
+interface ScopedResult {
   readonly program: Program
   readonly sourceMode: string
   readonly diagnostics: readonly Diagnostic[]
 }
 
-/** A bundled pass analyzes and transforms one arena-backed Program. */
-interface OfficialTransformPlugin {
-  readonly name: string
-  readonly kind: 'wasm'
-  readonly [nativeTransaction]: (input: PluginStage) => NativePluginResult
+interface Invocation {
+  readonly sourceMode: string
 }
 
-type TransformPlugin = CallbackPlugin | OfficialTransformPlugin
+interface ScopedProgram {
+  readonly sourceMode: string
+  readonly invocation: Invocation | undefined
+}
+
+// Fused Rust calls already analyze their Program and report its diagnostics.
+// Keep preparation hints and language modes out of the public plugin objects.
+const scopedRuns = new WeakSet<TransformPlugin['run']>()
+const invocations = new WeakMap<PluginInput, Invocation>()
+const scopedPrograms = new WeakMap<Program, ScopedProgram>()
+
+/** Adapt a WASI call that owns one Program, semantic analysis and transform. */
+function createScopedWasmPlugin(
+  name: string,
+  transform: (stage: PluginStage) => ScopedResult,
+): TransformPlugin {
+  function run(input: PluginInput): PluginOutput {
+    const { filename, sourceText, comments, program } = input
+    const invocation = invocations.get(input)
+    const sourceMode = invocation?.sourceMode ?? input.semantic.sourceType
+    const { sourceMode: nextMode, ...output } = transform({
+      filename,
+      sourceText,
+      comments,
+      program,
+      sourceMode,
+    })
+    // A wrapper can spread the output without losing the Program’s mode.
+    scopedPrograms.set(output.program, { sourceMode: nextMode, invocation })
+    return output
+  }
+  scopedRuns.add(run)
+  return { name, kind: 'wasm', run }
+}
 
 /** Supply native analysis of exactly the Program this plugin will receive. */
 type PrepareSemantic = (
   program: Program,
   sourceMode: string,
-) => SemanticSnapshot | Promise<SemanticSnapshot>
+) => SemanticSnapshot
 
 interface PluginSequenceResult {
   readonly program: Program
@@ -170,28 +198,47 @@ async function dispatchPlugins(
     index: number,
   ): Promise<PluginStage> {
     try {
-      if (nativeTransaction in plugin) {
-        const result = plugin[nativeTransaction](stage)
-        for (const diagnostic of result.diagnostics) {
+      const { filename, sourceText, comments, program, sourceMode } = stage
+      const { run } = plugin
+      const semanticDiagnostics: Diagnostic[] = []
+      let semantic: SemanticSnapshot | undefined = undefined
+      const snapshot = (): SemanticSnapshot => {
+        if (semantic === undefined) {
+          semantic = prepareSemantic(program, sourceMode)
+          collectSemanticDiagnostics(semanticDiagnostics, semantic)
+        }
+        return semantic
+      }
+      // Capture the input snapshot before user code can edit the Program.
+      if (!scopedRuns.has(run)) {
+        snapshot()
+      }
+      const input: PluginInput = {
+        filename,
+        sourceText,
+        comments,
+        program,
+        get semantic() {
+          return snapshot()
+        },
+      }
+      const invocation: Invocation = { sourceMode }
+      invocations.set(input, invocation)
+      const output = decodePluginOutput(await run.call(plugin, input))
+      const scoped = output.program && scopedPrograms.get(output.program)
+      if (scoped?.invocation !== invocation) {
+        for (const diagnostic of semanticDiagnostics) {
           diagnostics.push(diagnostic)
         }
-        return {
-          ...stage,
-          program: result.program,
-          sourceMode: result.sourceMode,
-        }
       }
-
-      const { filename, sourceText, comments, program, sourceMode } = stage
-      const semantic = await prepareSemantic(program, sourceMode)
-      collectSemanticDiagnostics(diagnostics, semantic)
-      const output = decodePluginOutput(
-        await plugin.run({ filename, sourceText, comments, program, semantic }),
-      )
       for (const diagnostic of output.diagnostics ?? []) {
         diagnostics.push(diagnostic)
       }
-      return { ...stage, program: output.program ?? program }
+      return {
+        ...stage,
+        program: output.program ?? program,
+        sourceMode: scoped?.sourceMode ?? sourceMode,
+      }
     } catch (error) {
       throw new Error(`Plugin ${plugin.name} at index ${index} failed`, {
         cause: error,
@@ -213,13 +260,5 @@ async function dispatchPlugins(
   return { program, sourceMode, diagnostics }
 }
 
-export type {
-  CallbackPlugin,
-  NativePluginResult,
-  OfficialTransformPlugin,
-  PluginInput,
-  PluginOutput,
-  SemanticSnapshot,
-  TransformPlugin,
-}
-export { decodePluginOutput, dispatchPlugins, nativeTransaction }
+export type { PluginInput, PluginOutput, SemanticSnapshot, TransformPlugin }
+export { createScopedWasmPlugin, decodePluginOutput, dispatchPlugins }
