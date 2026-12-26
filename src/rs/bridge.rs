@@ -74,9 +74,10 @@ pub fn analyze_ast_sync(
     Ok(analyze_program(&filename, &program, true))
 }
 
+/// Options for the final native Oxc code generation stage of `transform`.
 #[napi(object)]
 #[derive(Default)]
-pub struct NativeCodegenOptions {
+pub struct CodegenOptions {
     pub minify: Option<bool>,
     pub sourcemap: Option<bool>,
 }
@@ -95,7 +96,7 @@ pub fn generate_ast_sync(
     #[napi(ts_arg_type = "object")] program: Object<'_>,
     #[napi(ts_arg_type = "readonly Comment[]")] comments: Array<'_>,
     source_mode: String,
-    options: Option<NativeCodegenOptions>,
+    options: Option<CodegenOptions>,
 ) -> Result<NativeCodegenResult> {
     let allocator = Allocator::default();
     let mut program = import_program(

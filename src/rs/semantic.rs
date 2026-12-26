@@ -451,8 +451,3 @@ pub fn analyze(
 pub fn binding_target() -> String {
     "wasm32-wasi".to_owned()
 }
-
-#[napi]
-pub fn native_platform() -> String {
-    "wasm32-wasi".to_owned()
-}

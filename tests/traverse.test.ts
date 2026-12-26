@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { createNode, parseSync, traverse } from '#src/index'
+import { createNode, traverse } from '#src/index'
 import type { NodePath, Visitor } from '#src/index'
+import { parseSync } from '#src/parse'
 
 function testVisitOrder(): void {
   expect.hasAssertions()

@@ -28,13 +28,12 @@ Node.js 要求 ^22.19.0 或 >=24.0.0。浏览器需要支持 ESM 的打包器及
 | 想做什么 | 用哪个 API |
 | --- | --- |
 | 按指定插件顺序变换源码 | `transform` |
-| 将源码解析为可修改的 ESTree `Program` | `parse` / `parseSync` |
-| 遍历或修改 AST | `traverse`、`createNode`、`isNode`、`visitorKeys` |
-| 将已有 AST 生成为代码 | `generate` |
-| 查看源码中的作用域、符号、引用 | `analyze` / `analyzeSync` |
+| 查看当前 AST、作用域、符号和引用 | JavaScript 或独立 WASM 插件中的 `program` 和 `semantic` |
+| 在 JavaScript 插件中遍历或修改 AST | `traverse`、`createNode`、`isNode`、`visitorKeys` |
+| 生成代码和可选的 source map | `transform` 的 `codegen` 选项 |
 | 选择官方变换或查询目标环境的功能开关 | `oxc_transform_*` 工厂、`getOxcTargetFeatures` |
 | 接入独立 WASM 插件 | `createWasmPlugin` |
-| 确认当前加载的绑定 | `bindingTarget` / `nativePlatform` |
+| 确认当前加载的绑定 | `bindingTarget` |
 
 ## 自定义变换
 
@@ -64,15 +63,22 @@ if (result.errors.length > 0) {
 console.log(result.code)
 ~~~
 
-流程为 **解析 → 有序插件 → 原生 Oxc 代码生成**。只有 plugins 中列出的
-插件会运行，顺序严格等于数组顺序，可混合 JS、调用方解析的 WASM 和官方
-Oxc pass。result.program 是最终 Program，result.sourceType 是最终模块模式。
-解析或插件诊断放在 errors；解析错误时 code 为空且不执行插件。插件或
-代码生成异常会拒绝 Promise。
+流程为 **解析 → 有序插件 → 原生 Oxc 代码生成**。只运行 `plugins` 中列出的
+插件，顺序严格等于数组顺序，可混合 JavaScript、调用方提供的独立 WASM 和官方
+Oxc pass。`result.program` 是最终 `Program`，`result.sourceType` 是最终的
+完整源码模式（例如 `ts/module`）。解析和插件诊断放在 `result.errors`；解析
+出错时返回空代码且不执行插件。插件或代码生成抛出异常时，Promise 会被拒绝。
 
-transform 因 JS 插件可异步而返回 Promise。generate 和官方 WASM pass 在
-当前线程同步执行；parse/analyze 也提供 worker 异步及同步接口。JS 回调在
-调用方 JS 环境执行。
+`transform` 是异步接口：解析在 WASI worker 中执行，JavaScript 回调在调用方的
+JS 环境运行，并且可以是异步函数。官方 pass 和原生代码生成在调用线程同步执行。
+
+### 迁移提示
+
+独立的 `parse`、`parseSync`、`analyze`、`analyzeSync` 和 `generate` 不再公开，
+也没有兼容导入路径。请改用 `await transform(...)`，在插件内查看或编辑 `program`、
+读取 `semantic`，并从结果的 `program`、`code` 和可选的 `map` 获取最终 AST 与输出。
+
+原先调用 `nativePlatform()` 的地方改用 `bindingTarget()`；后者在 Node.js 和浏览器中均返回 `wasm32-wasi`。
 
 ## 使用说明
 
@@ -82,61 +88,57 @@ TransformPlugin、TransformOptions 和结果类型。自有可选状态采用 un
 保留在公开 AST 中。
 
 语义 DTO 类型复用自动生成的 WASI 声明，`SymbolRecord` 保留现有公开别名。
-字段和 JSDoc 统一在 Rust 中维护；AST 节点继续复用官方 @oxc-project/types。
-解析、语义分析和原生 pass 共用文件名/语法推断，不依赖 includeUnresolved
-等分析专用选项。
+字段和 JSDoc 统一在 Rust 中维护；AST 节点继续复用官方 `@oxc-project/types`。
 
-### 解析
+### 源码选项和位置
 
-~~~ts
-const { program, comments, errors, sourceType } = parseSync('input.ts', source, {
-  lang: 'ts',
-  sourceType: 'module',
-  astType: 'ts',
-  range: true,
-  preserveParens: true,
-  showSemanticErrors: true,
-})
-~~~
+在 `TransformOptions` 中直接设置语法选项：`lang` 支持 `js`、`jsx`、`ts`、
+`tsx`、`dts`；`sourceType` 支持 `script`、`module`、`commonjs`、
+`unambiguous`。未指定时根据文件名推断，支持 Windows 路径以及 `.cts`、`.mts`、
+`.d.ts` 扩展名。只有显式选用相应变换 pass 才会擦除 TypeScript 语法。
 
-lang 支持 js/jsx/ts/tsx/dts；sourceType 支持 script/module/commonjs/unambiguous。
-未指定时根据文件名推断，支持 Windows 路径及 .cts/.mts/.d.ts。
-astType 只控制 JS/TS **字段形态**，不是 TS 擦除开关。range 默认 false，
-preserveParens 默认 true，showSemanticErrors 默认 false；也支持
-allowReturnOutsideFunction。
+设置 `range: true` 会在解析得到的 AST 中包含 `range` 字段（默认 `false`）。
+`preserveParens` 默认 `true`，决定是否在该 AST 中保留括号表达式节点。
+`allowReturnOutsideFunction` 默认 `false`，控制解析时是否允许函数外的 `return`。
 
 AST、注释、诊断、符号和引用的位置全部采用 **UTF-16 码元索引，零起点、末尾不含**，
-可直接用于 String.slice。BigInt/RegExp 的 Literal.value 还原为与官方解析器一致
-的 JS 值。本结果不提供官方解析结果的 module record、raw-transfer 内存或
-Rust arena 句柄。
+可直接用于 `String.slice`。`BigInt` 和 `RegExp` 字面量的值与官方解析器一致。
 
 ### 遍历和修改
 
-traverse(program, visitor) 是供 JS 插件显式调用的遍历工具，不是 transform
-选项；只有插件主动调用才会遍历。visitor 支持节点类型回调及 enter/exit，
-并按 visitor 键收窄 path.node 类型。
+在 JavaScript 插件内调用 `traverse(program, visitor)`；不会隐式执行 visitor。
+visitor 支持节点类型回调和 `enter`/`exit` 回调对，并按 visitor 的键收窄
+`NodePath.node` 类型。
 
 ~~~ts
-const edited = traverse(program, {
-  ExpressionStatement: {
-    enter(path) {
-      if (path.node.expression.type === 'Identifier') {
-        path.remove()
-      }
+import { transform, traverse } from 'oxc-transformer'
+
+const result = await transform('input.js', 'const answer = (42); answer;', {
+  range: true,
+  preserveParens: false,
+  plugins: [
+    {
+      kind: 'js',
+      name: 'remove-bare-identifiers',
+      run({ program }) {
+        const edited = traverse(program, {
+          ExpressionStatement(path) {
+            if (path.node.expression.type === 'Identifier') {
+              path.remove()
+            }
+          },
+        })
+        return { program: edited }
+      },
     },
-    exit(path) {
-      console.log(path.node.type)
-    },
-  },
+  ],
+  codegen: { sourcemap: true },
 })
 
-const printed = generate({
-  filename: 'input.js',
-  sourceText,
-  program: edited,
-  comments,
-  sourceType,
-})
+if (result.errors.length > 0) {
+  throw new Error(result.errors.map(({ message }) => message).join('\n'))
+}
+console.log(result.code, result.map?.sources)
 ~~~
 
 - replaceWith 更新当前位置，访问替换节点的子节点，但不重新进入替换根节点。
@@ -155,32 +157,35 @@ const printed = generate({
 
 ### 插件和语义分析
 
-插件严格按数组顺序执行。JS 插件形式为 { kind: 'js', name, run(input) }；
-input 含文件名、原始源码、注释、当前 Program，以及针对该 Program 新生成的
-语义快照。返回 { program?, diagnostics? }；不返回 program 则保留当前对象。
-每次调用 JS/WASM 插件前都会针对它收到的 Program 准备语义分析；官方原生
-pass 自行分析。
+插件严格按数组顺序执行。JavaScript 插件形式为 `{ kind: 'js', name, run(input) }`；
+`input` 含文件名、原始源码、注释、当前 `program` 和为其新生成的 `semantic` 快照。
+返回 `{ program?, diagnostics? }`；省略 `program` 会保留当前对象。独立 WASM 插件
+在 JSON 请求中收到等效的 `program` 和 `semantic` 数据；官方原生 pass 自行分析。
 
 ~~~ts
-const result = await transform('input.ts', source, {
-  plugins: [{
-    kind: 'js',
-    name: 'inspect-and-edit',
-    run({ program, semantic }) {
-      console.log(semantic.symbols)
-      traverse(program, {
-        Identifier(path) { console.log(path.node.name, path.node.start) },
-      })
-      return { program }
+import { transform } from 'oxc-transformer'
+
+const result = await transform('input.ts', 'const value: number = 42', {
+  plugins: [
+    {
+      kind: 'js',
+      name: 'inspect',
+      run({ program, semantic }) {
+        console.log(program.type, semantic.symbols.map(({ name }) => name))
+        return {}
+      },
     },
-  }],
+  ],
 })
+if (result.errors.length > 0) {
+  throw new Error(result.errors.map(({ message }) => message).join('\n'))
+}
 ~~~
 
 语义数据是只读快照，AST 修改后不会自动更新。node/scope/symbol/reference ID
-只属于本次快照，不是 ESTree 对象 ID，也不能跨快照稳定复用。需要新语义时，
-应重新打印并分析修改后的源码。本库不承诺自动卫生重命名、绑定修复或 Babel
-式 scope 维护。
+只属于本次快照，不是 ESTree 对象 ID，也不能跨快照稳定复用。若要读取修改后的
+语义，在编辑插件之后安排另一个回调插件，它会收到基于编辑后 AST 的新快照。
+本库不承诺自动卫生重命名、绑定修复或 Babel 式 scope 维护。
 
 ### JavaScript 与 WASM 插件
 
@@ -225,11 +230,10 @@ feature gates，不会自动添加或重排 pass。原生 pass 在当前 native 
 
 ### 代码生成与 source map
 
-generate({ filename, sourceText, program, comments, sourceType }, options?) 使用
-原生 Oxc Codegen。options 为 minify 和 sourcemap（默认均为 false），返回
-{ code, map? }，map 是解析后的 source-map 对象。transform 会把原始源码及文件名
-传给代码生成器。map 对应该源码及保留的 span；零 span 合成节点没有原始位置，
-修改节点后也不会自动重算 start/end/range。
+在 `transform` 中设置 `codegen: { minify: true, sourcemap: true }` 可压缩输出、
+生成 source map，两项默认均为 `false`。生成的代码在 `result.code`，可选的版本 3
+source map 对象在 `result.map`。代码生成使用原始文件名和源码，map 对应该源码及
+保留的 span；零 span 的合成节点没有有意义的原始位置，修改节点后不会自动重算坐标。
 
 原始注释会传给原生代码生成器。没有原生所有者的普通注释会关联到相邻的原始语句或 Program；编辑后不保证行内位置不变。只在特定表达式生效的编译器注解不会移到无关节点。压缩和 source map 使用原生 Oxc 选项。
 

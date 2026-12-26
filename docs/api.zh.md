@@ -3,22 +3,14 @@
 ```text
 oxc-transformer
 |-- "."（根入口）
-|   |-- 运行时具名导出（49 个）
-|   |   |-- 解析
-|   |   |   |-- parse
-|   |   |   `-- parseSync
+|   |-- 运行时具名导出（43 个）
+|   |   |-- 变换流水线
+|   |   |   `-- transform
 |   |   |-- AST 与遍历
 |   |   |   |-- createNode
 |   |   |   |-- isNode
 |   |   |   |-- visitorKeys
 |   |   |   `-- traverse
-|   |   |-- 语义分析
-|   |   |   |-- analyze
-|   |   |   `-- analyzeSync
-|   |   |-- 代码生成
-|   |   |   `-- generate
-|   |   |-- 变换流水线
-|   |   |   `-- transform
 |   |   |-- 插件
 |   |   |   |-- createWasmPlugin
 |   |   |   |-- getOxcTargetFeatures（查询，不是工厂）
@@ -64,49 +56,95 @@ oxc-transformer
 |   |   |           |-- oxc_transform_regexp_match_indices
 |   |   |           `-- oxc_transform_regexp_set_notation
 |   |   `-- 运行环境
-|   |       |-- bindingTarget
-|   |       `-- nativePlatform
+|   |       `-- bindingTarget
 |   `-- 仅类型导出（import type）
-|       |-- 解析：ParseOptions, ParseResult, Comment
+|       |-- 变换流水线：TransformOptions, TransformResult, Comment
 |       |-- AST 与遍历：NodeOf, NodePath, Visitor, VisitorCallback, VisitorHooks
-|       |-- 语义：AnalyzeOptions, AnalyzeResult, Scope, SymbolRecord, Reference, Range
+|       |-- 语义快照：SemanticSnapshot, Scope, SymbolRecord, Reference, Range
 |       |-- 诊断：Diagnostic, DiagnosticLabel
-|       |-- 代码生成：GenerateInput, GenerateResult, SourceMap, CodegenOptions, NativeCodegenOptions
-|       |-- 流水线：TransformOptions, TransformResult
-|       |-- 插件：TransformPlugin, CallbackPlugin, PluginInput, PluginOutput, SemanticSnapshot
+|       |-- 代码生成选项与映射：CodegenOptions, SourceMap
+|       |-- 插件：TransformPlugin, CallbackPlugin, PluginInput, PluginOutput
 |       |-- 独立 WASM：WasmPluginDescriptor, WasmPluginArtifact, PluginSourceResolver
 |       |-- 官方插件：OfficialTransformPlugin, OfficialTransformOptions, OfficialAssumptions, OfficialTargetFeatures
-|       |-- 运行环境：BindingTarget, SemanticBinding
+|       |-- 运行环境：BindingTarget
 |       `-- @oxc-project/types：*（例如 Node, Program, Span, IdentifierReference）
 `-- "./package.json"（包元数据）
 ```
 
 分组仅用于导航，不是命名空间或 import 子路径。所有函数、常量和类型都从
 `oxc-transformer` 根入口具名导入；`oxc-transformer/package.json`
-只提供包元数据。依据：[包的 exports](../package.json#L61-L69)、[TypeScript 根入口](../src/ts/index.ts#L28-L76)、[构建入口](../tsdown.config.ts#L9-L24)。
+只提供包元数据。依据：[包的 exports](../package.json#L62-L68)、[TypeScript 根入口](../src/ts/index.ts)、[构建入口](../tsdown.config.ts#L9-L24)。
 
-## 解析：源码 → AST
+## 变换：解析 → 有序插件 → 代码生成
 
 ```ts
-parse(filename: string, sourceText: string, options?: ParseOptions): Promise<ParseResult>
-parseSync(filename: string, sourceText: string, options?: ParseOptions): ParseResult
+transform(filename: string, sourceText: string, options?: TransformOptions): Promise<TransformResult>
 ```
 
-- `parse` 在 WASI worker 解析，`parseSync` 在当前线程解析。两者返回
-  `ParseResult`：可变的
-  `program: Program`、`comments: Comment[]`、`errors: Diagnostic[]` 和
-  `sourceType: string`。`Comment` 有
-  `type: "Line" | "Block"`、`value`、`start`、`end`。
-- 解析和语义分析共用 `lang?: "js" | "jsx" | "ts" | "tsx" | "dts"` 与
-  `sourceType?: "script" | "module" | "commonjs" | "unambiguous"`，默认按文件名推断。**返回值**的
-  `sourceType` 是完整模式（如 `ts/module`；声明文件为
-  `dts`），不是传入选项的值，也不是 `program.sourceType`。
-- `ParseOptions` 另外有
-  `astType?: "js" | "ts"`（选择 ESTree 的序列化形态，不是 TypeScript 降级选项）、`range?: boolean`、`preserveParens?: boolean`、`allowReturnOutsideFunction?: boolean`、`showSemanticErrors?: boolean`。其中
-  `preserveParens` 默认 `true`，其余布尔项默认
-  `false`。AST、注释、诊断标签和语义位置使用零起点、末尾不含的 UTF-16 码元偏移。
+`transform`
+接收源码，负责解析、按数组顺序执行插件，再用原生 Oxc 生成代码。没有默认插件，即使输入是 TypeScript 也不会自动擦除类型。解析在 WASI
+worker 中执行；JavaScript 回调在调用方的 JS 环境运行，官方 pass 和代码生成在调用线程同步执行。
 
-依据：[公开解析封装](../src/ts/parse.ts#L14-L45)、[解析选项与结果](../src/rs/parse.rs#L12-L98)、[语法推断](../src/rs/semantic.rs#L146-L183)、[完整模式](../src/rs/semantic.rs#L383-L401)。
+```ts
+interface TransformOptions {
+  lang?: 'js' | 'jsx' | 'ts' | 'tsx' | 'dts'
+  sourceType?: 'script' | 'module' | 'commonjs' | 'unambiguous'
+  range?: boolean
+  preserveParens?: boolean
+  allowReturnOutsideFunction?: boolean
+  plugins?: readonly TransformPlugin[]
+  codegen?: CodegenOptions
+}
+
+interface TransformResult {
+  program: Program
+  comments: Comment[]
+  sourceType: string
+  errors: Diagnostic[]
+  code: string
+  map?: SourceMap
+}
+```
+
+- `lang` 和 `sourceType` 默认按文件名推断，支持 Windows 路径和
+  `.cts`、`.mts`、`.d.ts`。设置 `range: true` 会为初始解析 AST 加上 `range`
+  字段（默认 `false`）。 `preserveParens` 默认
+  `true`，决定是否保留括号表达式节点； `allowReturnOutsideFunction` 默认
+  `false`，控制解析时是否允许函数外的 `return`。
+- `program` 是最终 AST，不是从输出代码重新解析得到的。结果的 `sourceType`
+  是完整的源码模式（例如 `ts/module`；声明文件为 `dts`），不同于
+  `options.sourceType` 或 `program.sourceType`。`comments`
+  保留原始注释；`Comment` 包含
+  `type: "Line" | "Block"`、`value`、`start`、`end`。
+- 有解析诊断时不运行插件，`code` 为 `""`，也没有
+  `map`。插件及其语义分析的诊断收集在
+  `errors`；插件或代码生成抛出异常时，Promise 会被拒绝。
+- `Diagnostic` 包含 `severity: "Error" | "Warning" | "Advice"`、`message`、
+  `labels: DiagnosticLabel[]`、`helpMessage?`、`codeframe?`。每个标签有
+  `start`、 `end` 和可选的 `message`，`Range` 则是
+  `{ start, end }`。AST、注释、诊断标签和语义位置均使用零起点、末尾不含的 UTF-16 码元偏移，可直接用于
+  `String.slice`。
+
+依据：[变换参数、结果和流水线](../src/ts/transform.ts)、[执行与诊断](../src/ts/plugin-dispatch.ts#L145-L214)、[解析选项](../src/rs/parse.rs#L12-L25)、[语法推断](../src/rs/semantic.rs#L146-L183)、[完整源码模式](../src/rs/semantic.rs#L383-L401)、[诊断与位置 DTO](../src/rs/semantic.rs#L28-L70)。
+
+### 代码生成与 source map
+
+`CodegenOptions` 包含 `minify?: boolean` 和 `sourcemap?: boolean`，两项默认
+`false`。向 `transform` 传入 `codegen: { minify: true, sourcemap: true }`
+可压缩输出并请求 source map。通过 `result.code` 读取生成的代码，`result.map`
+是可选的版本 3 `SourceMap` 对象（`version`、`sources`、`names`、`mappings`；可选
+`file`、`sourceRoot`、`sourcesContent`、`ignoreList`）。映射使用原始文件名、源码和保留的节点位置；合成节点的零 span 没有有意义的原始位置，修改 AST 也不重算坐标。
+
+依据：[SourceMap 对象](../src/ts/generate.ts#L9-L21)、[代码生成选项与源文件名](../src/rs/bridge.rs#L77-L123)、[Oxc Codegen 配置](../src/rs/codegen.rs#L75-L92)。
+
+### 迁移提示
+
+独立的 `parse`、`parseSync`、`analyze`、`analyzeSync` 和 `generate`
+不再公开，也没有兼容导入路径。改用 `await transform(...)`，在插件内查看或修改
+`program`、读取 `semantic`，再从结果的 `program`、`code` 和可选的 `map`
+获取最终 AST 与输出。
+
+旧的 `nativePlatform()` 已移除，改用 `bindingTarget()`。
 
 ## AST 与遍历：读写节点
 
@@ -124,7 +162,8 @@ traverse(program: Program, visitor: Visitor): Program
   只检查是否具有已知的节点类型，不做完整的结构验证。
 - `Visitor` 可提供全局 `enter` / `exit` 和以节点 `type`
   为键的回调。节点键可以是进入函数，也可以是 `{ enter?, exit? }`；该键会收窄
-  `path.node`。遍历只按 `visitorKeys` 的子字段顺序访问，回调必须同步。
+  `path.node`。在 JavaScript 插件内显式调用 `traverse`，它只按 `visitorKeys`
+  的子字段顺序访问，visitor 回调必须同步。
 - `NodePath` 提供
   `node`、`parent`、`parentPath`、`key`、`index`；没有对应位置时为
   `undefined`（`node` 始终存在）。`replaceWith(node)`
@@ -134,88 +173,41 @@ traverse(program: Program, visitor: Visitor): Program
 
 依据：[节点助手](../src/ts/ast.ts#L10-L64)、[遍历](../src/ts/traverse.ts#L8-L40)、[访问顺序与根返回值](../src/ts/traverse.ts#L99-L161)、[路径类型与修改限制](../src/ts/path.ts#L5-L25)、[路径实现](../src/ts/path.ts#L76-L121)。
 
-## 语义分析：源码 → 作用域、符号和引用
+下面在插件内遍历当前 `Program`，删除仅有标识符的表达式语句，并请求输出 source
+map。
 
 ```ts
-analyze(filename: string, sourceText: string, options?: AnalyzeOptions): Promise<AnalyzeResult>
-analyzeSync(filename: string, sourceText: string, options?: AnalyzeOptions): AnalyzeResult
-```
+import { transform, traverse } from 'oxc-transformer'
 
-- `analyze` 在 WASI worker 分析，`analyzeSync` 在当前线程分析。`AnalyzeOptions`
-  为上述两个语法选项，加 `includeUnresolved?: boolean`（默认
-  `true`）。入口接收的是源码，不接收 AST。
-- `AnalyzeResult` 包含
-  `sourceType`、`scopes: Scope[]`、`symbols: SymbolRecord[]`、`references: Reference[]`、`diagnostics: Diagnostic[]`。用
-  `Scope.parentId?` 追溯父作用域，`Scope.symbolIds`
-  找该作用域的符号，`Reference.symbolId?` 和 `SymbolRecord.referenceIds`
-  在符号与引用间关联；`Reference.isUnresolved`
-  表示引用未解析。ID 仅在本次快照内使用，不是 ESTree 对象 ID。
-- `Diagnostic` 有
-  `severity: "Error" | "Warning" | "Advice"`、`message`、`labels: DiagnosticLabel[]`、`helpMessage?`、`codeframe?`；每个标签是
-  `start`、`end` 和可选的 `message`。`Range` 描述同一偏移约定下的
-  `{ start, end }`。
-
-依据：[公开语义签名与别名](../src/ts/types.ts)、[Rust 语义 DTO](../src/rs/semantic.rs#L14-L144)、[分析及 ID 构造](../src/rs/semantic.rs#L276-L381)。
-
-## 代码生成：AST → 源码
-
-```ts
-generate(input: GenerateInput, options?: NativeCodegenOptions): GenerateResult
-```
-
-`GenerateInput` 需要
-`filename: string`、`sourceText: string`、`program: Program`、`comments: readonly Comment[]`、`sourceType: string`。保留**原始**文件名和源码，并传入解析结果的注释和完整
-`sourceType`。`generate` 同步从传入的 AST 打印，不重新解析源码。
-
-`CodegenOptions` 是 `NativeCodegenOptions` 的别名，两项均默认
-`false`：`minify?: boolean`、`sourcemap?: boolean`。返回
-`{ code: string, map?: SourceMap }`；`map`
-是版本 3 的对象（`version`、`sources`、`names`、`mappings`；可选
-`file`、`sourceRoot`、`sourcesContent`、`ignoreList`），根据原始源码和保留的节点位置生成。
-
-```ts
-import { generate, parseSync, traverse } from 'oxc-transformer'
-
-const filename = 'example.js'
-const sourceText = 'const original = 42;'
-const { program, comments, sourceType, errors } = parseSync(
-  filename,
-  sourceText,
-)
-if (errors.length)
-  throw new Error(errors.map(({ message }) => message).join('\n'))
-
-const edited = traverse(program, {
-  Identifier(path) {
-    if (path.node.name === 'original') path.node.name = 'answer'
-  },
+const result = await transform('input.js', 'const answer = (42); answer;', {
+  range: true,
+  preserveParens: false,
+  plugins: [
+    {
+      kind: 'js',
+      name: 'remove-bare-identifiers',
+      run({ program }) {
+        const edited = traverse(program, {
+          ExpressionStatement(path) {
+            if (path.node.expression.type === 'Identifier') {
+              path.remove()
+            }
+          },
+        })
+        return { program: edited }
+      },
+    },
+  ],
+  codegen: { sourcemap: true },
 })
-const { code, map } = generate(
-  { filename, sourceText, program: edited, comments, sourceType },
-  { sourcemap: true },
-)
-console.log(code, map?.sources)
+
+if (result.errors.length > 0) {
+  throw new Error(result.errors.map(({ message }) => message).join('\n'))
+}
+console.log(result.code, result.map?.sources)
 ```
 
-依据：[公开生成 API](../src/ts/generate.ts)、[原生代码生成桥接与选项](../src/rs/bridge.rs#L77-L123)、[Oxc Codegen 配置](../src/rs/codegen.rs#L75-L92)。
-
-## 变换：解析 → 有序插件 → 生成
-
-```ts
-transform(filename: string, sourceText: string, options?: TransformOptions): Promise<TransformResult>
-```
-
-`TransformOptions` 继承 `ParseOptions`，但不含
-`astType`、`showSemanticErrors`；另有
-`plugins?: readonly TransformPlugin[]`、`codegen?: NativeCodegenOptions`。插件严格按数组顺序执行；无默认插件，即便输入是 TS 也不会自动擦除类型。遍历须由调用者或插件显式调用。
-
-`TransformResult` 合并 `ParseResult` 与
-`GenerateResult`：`program`、`sourceType` 为最终 AST 和完整模式，`comments`
-保留原输入注释，`errors` 收集诊断，另有 `code` 和可选
-`map`。解析有诊断时不执行插件，且 `code` 为
-`""`；插件报告的诊断和抛出的异常不同，后者（以及生成失败）会拒绝 Promise。
-
-依据：[变换参数、结果和流水线](../src/ts/transform.ts#L11-L78)、[插件执行与诊断](../src/ts/plugin-dispatch.ts#L145-L214)。
+## 插件与语义
 
 ### 插件类型如何组成
 
@@ -230,12 +222,27 @@ type TransformPlugin = CallbackPlugin | OfficialTransformPlugin
 | 官方 Oxc   | `oxc_transform_*()` 返回 `OfficialTransformPlugin`，`kind: "wasm"` | 由流水线调用内部事务，在当前线程同步执行；没有公开的 `run`       |
 
 回调的 `PluginInput` 有 `filename`、原始 `sourceText`、`comments`、当前可修改的
-`program`、为本次调用重新计算的
-`semantic: SemanticSnapshot`。快照在类型上深只读，编辑 AST 后不会更新。`PluginOutput`
-为 `{ program?: Program; diagnostics?: readonly Diagnostic[] }`：不替换根可返回
+`program` 以及为本次调用重新计算的 `semantic: SemanticSnapshot`。`PluginOutput`
+为
+`{ program?: Program; diagnostics?: readonly Diagnostic[] }`：不替换根的 JS 插件可以返回
 `{}`，但不能不返回结果对象。官方插件在自己的原生事务内分析当前 AST。
 
 依据：[插件类型](../src/ts/plugin-dispatch.ts#L7-L69)、[插件返回值校验与调度](../src/ts/plugin-dispatch.ts#L126-L199)、[官方事务](../src/rs/bridge.rs#L215-L271)。
+
+### 读取语义快照
+
+在 JavaScript 的 `run({ program, semantic })`
+中或独立 WASM 插件的 JSON 请求中查看当前 `program` 与对应的
+`semantic`。`SemanticSnapshot` 包含 `sourceType`、
+`scopes`（`Scope`）、`symbols`（`SymbolRecord`）、`references`（`Reference`）以及
+`diagnostics`（`Diagnostic`）。用 `Scope.parentId?`
+追溯父作用域，`Scope.symbolIds` 查找该作用域的符号，用 `Reference.symbolId?` 和
+`SymbolRecord.referenceIds` 关联符号和引用；`Reference.isUnresolved`
+表示未解析的引用。
+
+快照的类型是深只读的，不会随 AST 编辑而更新；其中的 ID 不是 ESTree 对象 ID，也不能跨快照使用。要读取更新后的语义，请在修改 AST 的插件之后安排另一个回调插件，它会收到基于编辑后 AST 的新快照。
+
+依据：[回调参数与快照](../src/ts/plugin-dispatch.ts#L7-L45)、[Rust 语义 DTO](../src/rs/semantic.rs#L72-L144)、[语义 ID 的构造](../src/rs/semantic.rs#L303-L381)。
 
 ### 独立 WASM 插件工厂
 
@@ -254,7 +261,11 @@ createWasmPlugin<Source>(
 `source` 同步或异步解析为上述产物，库不自动读取路径或 URL。
 
 模块必须符合独立 ABI v1：无导入，导出非共享的
-`memory`、`oxc_plugin_abi_version()`、`oxc_plugin_alloc(byteLength)`、`oxc_plugin_transform(pointer, byteLength)`；每次调用重新实例化。载荷大小限制不等于运行资源隔离，只应运行信任的模块。依据：[公开重载和加载协议](../src/ts/wasm-plugin.ts)、[载荷校验](../src/ts/plugin-wire.ts)。
+`memory`、`oxc_plugin_abi_version()`、`oxc_plugin_alloc(byteLength)`、
+`oxc_plugin_transform(pointer, byteLength)`；每次调用重新实例化。JSON 请求携带
+`PluginInput` 数据及可选的
+`options`；要将 WASM 内的 AST 修改传回流水线，须在响应中返回
+`program`。载荷大小限制不等于运行资源隔离，只应运行信任的模块。依据：[公开重载和加载协议](../src/ts/wasm-plugin.ts)、[请求字段和载荷校验](../src/ts/plugin-wire.ts#L302-L335)。
 
 ### 官方 Oxc 工厂与目标查询
 
@@ -302,13 +313,10 @@ console.log(result.code)
 
 ## 运行环境与内部边界
 
-- `bindingTarget(): BindingTarget`，其中
-  `BindingTarget = "wasm32-wasi"`。兼容入口 `nativePlatform(): string`
-  在运行时同样返回 `"wasm32-wasi"`。`SemanticBinding`
-  是仅类型接口，其中两个环境方法的返回声明均为
-  `string`。Node.js 和浏览器使用同一根入口；浏览器打包及隔离要求见
-  [README 的浏览器章节](../README.zh.md#浏览器)。依据：[根入口的环境方法](../src/ts/index.ts#L8-L26)、[接口](../src/ts/types.ts#L3-L24)、[Rust 返回值](../src/rs/semantic.rs#L450-L458)。
+- `bindingTarget(): BindingTarget` 在 Node.js 和浏览器中均返回
+  `"wasm32-wasi"`。浏览器打包和隔离要求见
+  [README 的浏览器章节](../README.zh.md#浏览器)。依据：[环境方法](../src/ts/index.ts#L5-L12)、[BindingTarget](../src/ts/types.ts#L1-L2)、[Rust 返回值](../src/rs/semantic.rs#L450-L453)。
 - 包的公共声明入口是 `dist/lib/index.d.ts`。`#wasm/transformer.wasi`
-  是内部映射，指向自动生成的 WASI 声明和加载器；`analyzeAstSync`、`generateAstSync`、`transformAstSync`、`targetFeaturesSync`
-  不是公共导出。原生结果里的 `astJson`、JSON 字符串形式的 `map`
-  也不是根入口的结果字段或字段类型。公开 API 只通过根入口转出指定 DTO。依据：[内部 imports 映射](../package.json#L27-L35)、[公开 exports 映射](../package.json#L61-L69)、[原生桥接](../src/rs/bridge.rs)、[公开导出边界](../src/ts/index.ts#L28-L76)。
+  是内部映射，指向自动生成的 WASI 声明和加载器，不是使用者入口。原生中间结果中的
+  `astJson`、JSON 字符串形式的 `map`
+  不会从根入口公开。依据：[内部 imports 映射](../package.json#L27-L35)、[公开 exports 映射](../package.json#L62-L68)、[原生桥接](../src/rs/bridge.rs)、[公开导出边界](../src/ts/index.ts)。

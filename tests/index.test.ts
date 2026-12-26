@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { analyze, analyzeSync, bindingTarget, nativePlatform } from '#src/index'
+import { bindingTarget } from '#src/index'
+import { analyze, analyzeSync } from '#wasm/transformer.wasi'
 
 const TEST_TIMEOUT = 10_000
 const FIRST_REFERENCE_ID = 1
@@ -70,7 +71,6 @@ function testBindingMetadata(): void {
   expect.hasAssertions()
 
   expect(bindingTarget()).toBe(WASM_TARGET)
-  expect(nativePlatform()).toBe(WASM_TARGET)
 }
 
 function testUtf16Ranges(): void {

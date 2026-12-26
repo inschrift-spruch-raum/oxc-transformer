@@ -2,11 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import {
   bindingTarget,
-  generate,
   oxc_transform_jsx,
   oxc_transform_typescript,
-  parse,
-  parseSync,
   transform,
   traverse,
 } from '#src/index'
@@ -50,29 +47,32 @@ async function testBrowserPipeline(): Promise<void> {
 async function testBrowserInterop(): Promise<void> {
   expect.hasAssertions()
   const source = 'const café = 10n; const match = /a+/gi'
-  const sync = parseSync('browser.js', source, { range: true })
-  const result = await parse('browser.js', source, { range: true })
-  expect(result).toStrictEqual(sync)
-  const edited = traverse(result.program, {
-    Identifier(path) {
-      if (path.node.name === 'café') {
-        path.node.name = 'value'
-      }
-    },
+  const result = await transform('browser.js', source, {
+    range: true,
+    codegen: { sourcemap: true },
+    plugins: [
+      {
+        name: 'rename-binding',
+        kind: 'js',
+        run({ program }): PluginOutput {
+          traverse(program, {
+            Identifier(path) {
+              if (path.node.name === 'café') {
+                path.node.name = 'value'
+              }
+            },
+          })
+          return {}
+        },
+      },
+    ],
   })
-  const generated = generate(
-    {
-      filename: 'browser.js',
-      sourceText: source,
-      program: edited,
-      comments: result.comments,
-      sourceType: result.sourceType,
-    },
-    { sourcemap: true },
-  )
-  expect(generated.code).toContain('value = 10n')
-  expect(generated.map?.sourcesContent).toStrictEqual([source])
-  expect(parseSync('browser.js', generated.code).errors).toStrictEqual([])
+  expect(result.errors).toStrictEqual([])
+  expect(result.code).toContain('value = 10n')
+  expect(result.code).toContain('/a+/gi')
+  expect(result.map?.sourcesContent).toStrictEqual([source])
+  const reparsed = await transform('browser.js', result.code)
+  expect(reparsed.errors).toStrictEqual([])
 }
 
 describe('oxc-transformer browser custom plugins', () => {

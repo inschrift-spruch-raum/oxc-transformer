@@ -1,7 +1,7 @@
 import type { Program } from '@oxc-project/types'
 
 import { generateAstSync } from '#wasm/transformer.wasi'
-import type { NativeCodegenOptions } from '#wasm/transformer.wasi'
+import type { CodegenOptions } from '#wasm/transformer.wasi'
 
 import { forNativeProgram, isRecord } from './ast.ts'
 import type { Comment } from './parse.ts'
@@ -64,10 +64,10 @@ function isSourceMap(value: unknown): value is SourceMap {
   )
 }
 
-/** Generate directly from the supplied Oxc Program with native Oxc Codegen. */
+/** Internal stage: generate from the current Oxc Program and original source. */
 function generate(
   input: GenerateInput,
-  options?: NativeCodegenOptions,
+  options?: CodegenOptions,
 ): GenerateResult {
   const { filename, sourceText, program, comments, sourceType } = input
   const { code, map } = generateAstSync(
@@ -88,9 +88,6 @@ function generate(
   return { code, map: parsed }
 }
 
-export type { GenerateInput, GenerateResult, SourceMap }
-export type {
-  NativeCodegenOptions,
-  NativeCodegenOptions as CodegenOptions,
-} from '#wasm/transformer.wasi'
+export type { CodegenOptions } from '#wasm/transformer.wasi'
+export type { GenerateResult, SourceMap }
 export { generate }

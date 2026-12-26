@@ -2,19 +2,22 @@ import type { Span } from '@oxc-project/types'
 import { describe, expectTypeOf, it } from 'vitest'
 
 import type {
-  AnalyzeOptions,
-  AnalyzeResult,
+  CodegenOptions,
   Diagnostic,
   DiagnosticLabel,
-  ParseResult,
+  PluginInput,
   Range,
   Reference,
   Scope,
+  SemanticSnapshot,
+  SourceMap,
   SymbolRecord,
+  TransformOptions,
+  TransformResult,
 } from '#src/index'
 import type {
-  AnalyzeOptions as WasiAnalyzeOptions,
   AnalyzeResult as WasiAnalyzeResult,
+  CodegenOptions as WasiCodegenOptions,
   Diagnostic as WasiDiagnostic,
   DiagnosticLabel as WasiDiagnosticLabel,
   ParseResult as WasiParseResult,
@@ -25,8 +28,7 @@ import type {
 } from '#wasm/transformer.wasi'
 
 function testGeneratedDtoTypes(): void {
-  expectTypeOf<AnalyzeOptions>().toEqualTypeOf<WasiAnalyzeOptions>()
-  expectTypeOf<AnalyzeResult>().toEqualTypeOf<WasiAnalyzeResult>()
+  expectTypeOf<CodegenOptions>().toEqualTypeOf<WasiCodegenOptions>()
   expectTypeOf<Diagnostic>().toEqualTypeOf<WasiDiagnostic>()
   expectTypeOf<DiagnosticLabel>().toEqualTypeOf<WasiDiagnosticLabel>()
   expectTypeOf<Range>().toEqualTypeOf<WasiRange>()
@@ -36,8 +38,16 @@ function testGeneratedDtoTypes(): void {
 }
 
 function testNativeResultTypes(): void {
-  expectTypeOf<ParseResult['errors']>().toEqualTypeOf<
+  expectTypeOf<TransformResult['errors']>().toEqualTypeOf<
     WasiParseResult['errors']
+  >()
+  expectTypeOf<TransformResult['map']>().toEqualTypeOf<SourceMap | undefined>()
+  expectTypeOf<TransformOptions['codegen']>().toEqualTypeOf<
+    CodegenOptions | undefined
+  >()
+  expectTypeOf<PluginInput['semantic']>().toEqualTypeOf<SemanticSnapshot>()
+  expectTypeOf<SemanticSnapshot['sourceType']>().toEqualTypeOf<
+    WasiAnalyzeResult['sourceType']
   >()
   expectTypeOf<Range>().toEqualTypeOf<Pick<Span, 'start' | 'end'>>()
   expectTypeOf<Diagnostic['severity']>().toEqualTypeOf<

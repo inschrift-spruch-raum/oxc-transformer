@@ -22,7 +22,7 @@ function decode(result: WasiParseResult): ParseResult {
   return { ...metadata, program: deserializeProgram(astJson) }
 }
 
-/** Parse on the current thread. Filename and options follow oxc-parser. */
+/** Internal synchronous parser for tests and AST fixtures. */
 function parseSync(
   filename: string,
   sourceText: string,
@@ -31,7 +31,7 @@ function parseSync(
   return decode(parseSyncWasi(filename, sourceText, options))
 }
 
-/** Parse on a WASI worker. The returned AST belongs to JavaScript. */
+/** Internal pipeline stage: parse on a WASI worker into a JavaScript AST. */
 async function parse(
   filename: string,
   sourceText: string,

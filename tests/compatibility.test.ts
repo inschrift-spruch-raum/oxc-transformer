@@ -6,14 +6,13 @@ import { analyzeSync as semanticAnalyze } from 'oxc-semantic'
 import { describe, expect, it } from 'vitest'
 
 import {
-  analyzeSync,
   oxc_transform_jsx,
   oxc_transform_typescript,
-  parse,
-  parseSync,
   transform,
   visitorKeys,
 } from '#src/index'
+import { parse, parseSync } from '#src/parse'
+import { analyzeSync } from '#wasm/transformer.wasi'
 
 const jsSource =
   '/* 😀 */ const café = 10n; const match = /a+/gi; console.log(café, match)'

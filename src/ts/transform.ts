@@ -2,7 +2,7 @@ import { analyzeAstSync } from '#wasm/transformer.wasi'
 
 import { forNativeProgram } from './ast.ts'
 import { generate } from './generate.ts'
-import type { GenerateResult, NativeCodegenOptions } from './generate.ts'
+import type { CodegenOptions, GenerateResult } from './generate.ts'
 import { parse } from './parse.ts'
 import type { ParseOptions, ParseResult } from './parse.ts'
 import { dispatchPlugins } from './plugin-dispatch.ts'
@@ -15,7 +15,8 @@ interface TransformOptions extends Omit<
 > {
   /** Plugins run exactly in array order. No transforms are added implicitly. */
   plugins?: readonly TransformPlugin[]
-  codegen?: NativeCodegenOptions
+  /** Settings for the final native Oxc code generation stage. */
+  codegen?: CodegenOptions
 }
 
 /**
@@ -27,7 +28,11 @@ interface TransformResult extends GenerateResult, ParseResult {}
 
 const NO_ERRORS = 0
 
-/** Parse, apply the caller’s plugins in order, and generate native Oxc code. */
+/**
+ * Parse source, run the caller’s plugins in order, and generate native Oxc
+ * code. JavaScript plugins can inspect and edit the current AST and read its
+ * semantic snapshot through their `run` input.
+ */
 async function transform(
   filename: string,
   sourceText: string,

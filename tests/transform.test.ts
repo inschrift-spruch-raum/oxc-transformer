@@ -2,13 +2,12 @@ import { describe, expect, it } from 'vitest'
 
 import {
   createNode,
-  generate,
   oxc_transform_typescript,
-  parseSync,
   transform,
   traverse,
 } from '#src/index'
 import type { PluginOutput } from '#src/index'
+import { parseSync } from '#src/parse'
 
 const SOURCE = 'export const answer: number = 42; console.log(answer)'
 const ORIGINAL_LITERAL = 42
@@ -47,26 +46,29 @@ async function testCustomVisitor(): Promise<void> {
   expect(declaration?.type).toBe('ExportNamedDeclaration')
 }
 
-function testDirectAstEdits(): void {
+async function testPluginAstEdits(): Promise<void> {
   expect.hasAssertions()
-  const parsed = parseSync(
-    'file.ts',
-    'type NumberBox = { value: number }; const café = "😀"',
-  )
-  const output = generate({
-    filename: 'file.ts',
-    sourceText: 'type NumberBox = { value: number }; const café = "😀"',
-    program: traverse(parsed.program, {
-      Identifier(path): void {
-        if (path.node.name === 'café') {
-          path.node.name = 'renamed'
-        }
+  const source = 'type NumberBox = { value: number }; const café = "😀"'
+  const output = await transform('file.ts', source, {
+    plugins: [
+      {
+        name: 'rename-binding',
+        kind: 'js',
+        run({ program }): PluginOutput {
+          traverse(program, {
+            Identifier(path): void {
+              if (path.node.name === 'café') {
+                path.node.name = 'renamed'
+              }
+            },
+          })
+          return {}
+        },
       },
-    }),
-    comments: parsed.comments,
-    sourceType: parsed.sourceType,
+    ],
   })
-  expect(output.code).toContain('NumberBox')
+  expect(output.errors).toStrictEqual([])
+  expect(output.code).toContain('type NumberBox')
   expect(output.code).toContain('renamed')
   expect(parseSync('printed.ts', output.code).errors).toStrictEqual([])
 }
@@ -142,14 +144,14 @@ async function testLiteralRoundTrip(): Promise<void> {
   expect(result.code).toContain('/a+/gi')
 }
 
-function testModuleAttributes(): void {
+async function testModuleAttributes(): Promise<void> {
   expect.hasAssertions()
   const filename = 'ambient.d.ts'
   const sourceText = 'declare module "x" with { type: "json" };'
-  const input = parseSync(filename, sourceText)
-  const output = generate({ filename, sourceText, ...input })
+  const output = await transform(filename, sourceText)
   const reparsed = parseSync(filename, output.code)
   const [declaration] = reparsed.program.body
+  expect(output.errors).toStrictEqual([])
   expect(reparsed.errors).toStrictEqual([])
   if (
     declaration?.type !== 'TSModuleDeclaration'
@@ -167,7 +169,7 @@ describe('custom JavaScript transformer', () => {
     testCustomVisitor,
   )
 
-  it('prints edited ASTs directly, retaining TypeScript', testDirectAstEdits)
+  it('prints plugin AST edits without stripping TypeScript', testPluginAstEdits)
 
   it('preserves module attributes during native codegen', testModuleAttributes)
 

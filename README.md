@@ -31,13 +31,12 @@ official Oxc pass factory.
 | What you want to do | Use |
 | --- | --- |
 | Transform source with an explicit plugin sequence | `transform` |
-| Parse source into a mutable ESTree `Program` | `parse` / `parseSync` |
-| Visit or edit the AST | `traverse`, `createNode`, `isNode`, `visitorKeys` |
-| Print an existing AST with native Oxc codegen | `generate` |
-| Inspect scopes, symbols and references in source | `analyze` / `analyzeSync` |
+| Inspect the current AST, scopes, symbols and references | `program` and `semantic` in a JavaScript or standalone WASM plugin |
+| Visit or edit the AST in a JavaScript plugin | `traverse`, `createNode`, `isNode`, `visitorKeys` |
+| Emit code and optional source maps | `transform` with `codegen` options |
 | Select an official Oxc pass or inspect target feature gates | `oxc_transform_*` factories, `getOxcTargetFeatures` |
 | Adapt a standalone WASM plugin | `createWasmPlugin` |
-| Check the loaded binding flavor | `bindingTarget` / `nativePlatform` |
+| Check the loaded binding flavor | `bindingTarget` |
 
 ## Custom transform
 
@@ -68,16 +67,27 @@ console.log(result.code)
 ~~~
 
 The pipeline is **parse → ordered plugins → native Oxc codegen**. Passes run only
-when listed in plugins; order is exactly the array order, including mixtures
-of JavaScript, caller-resolved WASM, and official Oxc passes. result.program is
-the final Program and result.sourceType is its final source mode. Parser or
-plugin diagnostics are returned in errors; parse errors return empty code
-without running plugins. Plugin and codegen exceptions reject the promise.
+when listed in `plugins`; order is exactly the array order, including mixtures
+of JavaScript, caller-resolved WASM, and official Oxc passes. `result.program` is
+the final `Program`, and `result.sourceType` is its full source mode (for example,
+`ts/module`). Parser or plugin diagnostics are returned in `result.errors`;
+parse errors return empty code without running plugins. Plugin and codegen
+exceptions reject the promise.
 
-transform is asynchronous because JavaScript plugins may be async. generate and
-official WASM passes run synchronously on the current thread; parse and analyze
-also have worker-backed async and synchronous variants. JavaScript callbacks
-run in the caller's JS realm.
+`transform` is asynchronous: parsing runs on a WASI worker, and JavaScript
+callbacks can be async and run in the caller’s JS realm. Official passes and
+native code generation run synchronously on the calling thread.
+
+### Migration
+
+The standalone `parse`, `parseSync`, `analyze`, `analyzeSync`, and `generate`
+functions are no longer public, and there is no compatibility import path.
+Use `await transform(...)` instead. Inspect or edit `program` and read `semantic`
+inside a plugin; use `result.program`, `result.code`, and optional `result.map`
+for the final AST and output.
+
+Replace `nativePlatform()` with `bindingTarget()`. The latter returns
+`wasm32-wasi` in both Node.js and browsers.
 
 ## Working with the API
 
@@ -89,65 +99,60 @@ values, and raw: null metadata are preserved in public AST objects.
 
 Semantic DTO types are re-exported from the generated WASI declarations, with
 `SymbolRecord` retaining its public alias. Their fields and JSDoc have a single
-source in Rust; Oxc AST nodes continue to use the official @oxc-project/types.
-Parsing, analysis and native passes share filename/grammar inference without
-depending on analysis-only options such as includeUnresolved.
+source in Rust; Oxc AST nodes continue to use the official `@oxc-project/types`.
 
-### Parsing
+### Source options and offsets
 
-parseSync(filename, sourceText, options?) returns:
+Pass grammar overrides directly in `TransformOptions`: `lang` accepts `js`,
+`jsx`, `ts`, `tsx`, or `dts`; `sourceType` accepts `script`, `module`,
+`commonjs`, or `unambiguous`. By default, these are inferred from the filename,
+including Windows paths and `.cts`, `.mts`, and `.d.ts` extensions. No TypeScript
+syntax is erased unless an appropriate transform pass is selected.
 
-~~~ts
-const { program, comments, errors, sourceType } = parseSync('input.ts', source, {
-  lang: 'ts',
-  sourceType: 'module',
-  astType: 'ts',
-  range: true,
-  preserveParens: true,
-  showSemanticErrors: true,
-})
-~~~
-
-Language options: js, jsx, ts, tsx, dts. Module-kind options: script, module,
-commonjs, unambiguous. The filename supplies defaults, including Windows paths
-and .cts/.mts/.d.ts. astType selects the JS/TS **field dialect**, not transpilation.
-range defaults to false; preserveParens defaults to true. Optional semantic
-syntax checking defaults to false. allowReturnOutsideFunction is also supported.
+Set `range: true` to include `range` fields on the parsed AST (default `false`).
+`preserveParens` defaults to `true` and controls whether parentheses are
+represented as nodes in that AST. `allowReturnOutsideFunction` defaults to
+`false` and controls whether the parser permits `return` outside a function.
 
 All exported AST, comment, diagnostic and semantic ranges are **zero-based,
-end-exclusive UTF-16 code-unit offsets**, suitable for String.slice. RegExp and
-BigInt Literal.value fields are reconstructed to match the official parser.
-Unlike the official parser result, this result does not expose its module record,
-raw-transfer buffer or native arena handles.
+end-exclusive UTF-16 code-unit offsets**, suitable for `String.slice`. `RegExp`
+and `BigInt` literal values match the official parser.
 
 ### Traversal and mutation
 
-traverse(program, visitor) is an explicit helper for JavaScript plugins. It is
-not a transform option, and no visitor runs unless the plugin calls it. Visitors
-accept node-discriminator callbacks or enter/exit pairs. NodePath.node is
-narrowed by the visitor key.
+Call `traverse(program, visitor)` inside a JavaScript plugin. There is no
+implicit visitor. Visitors accept node-discriminator callbacks or `enter`/`exit`
+pairs. `NodePath.node` is narrowed by the visitor key.
 
 ~~~ts
-const edited = traverse(program, {
-  ExpressionStatement: {
-    enter(path) {
-      if (path.node.expression.type === 'Identifier') {
-        path.remove()
-      }
+import { transform, traverse } from 'oxc-transformer'
+
+const result = await transform('input.js', 'const answer = (42); answer;', {
+  range: true,
+  preserveParens: false,
+  plugins: [
+    {
+      kind: 'js',
+      name: 'remove-bare-identifiers',
+      run({ program }) {
+        const edited = traverse(program, {
+          ExpressionStatement(path) {
+            if (path.node.expression.type === 'Identifier') {
+              path.remove()
+            }
+          },
+        })
+        return { program: edited }
+      },
     },
-    exit(path) {
-      console.log(path.node.type)
-    },
-  },
+  ],
+  codegen: { sourcemap: true },
 })
 
-const printed = generate({
-  filename: 'input.js',
-  sourceText,
-  program: edited,
-  comments,
-  sourceType,
-})
+if (result.errors.length > 0) {
+  throw new Error(result.errors.map(({ message }) => message).join('\n'))
+}
+console.log(result.code, result.map?.sources)
 ~~~
 
 - replaceWith(node) updates the location; the replacement's children are visited
@@ -173,33 +178,38 @@ const printed = generate({
 ### Plugins and semantics
 
 Plugins run sequentially in array order. A JS plugin has the shape
-{ kind: 'js', name, run(input) }; input contains filename, original source,
-comments, the current Program and a fresh semantic snapshot of that Program.
-Return { program?, diagnostics? }; omitting program keeps the current one.
-Semantic analysis is prepared for each JS/WASM callback invocation against the
-exact Program it receives. Official native passes perform their own analysis.
+`{ kind: 'js', name, run(input) }`; `input` contains the filename, original
+source, comments, the current `program`, and its fresh `semantic` snapshot.
+Return `{ program?, diagnostics? }`; omitting `program` keeps the current one.
+The standalone WASM plugin receives equivalent `program` and `semantic` data in
+its JSON request. Official native passes perform their own semantic analysis.
 
 ~~~ts
-const result = await transform('input.ts', source, {
-  plugins: [{
-    kind: 'js',
-    name: 'inspect-and-edit',
-    run({ program, semantic }) {
-      console.log(semantic.symbols)
-      traverse(program, {
-        Identifier(path) { console.log(path.node.name, path.node.start) },
-      })
-      return { program }
+import { transform } from 'oxc-transformer'
+
+const result = await transform('input.ts', 'const value: number = 42', {
+  plugins: [
+    {
+      kind: 'js',
+      name: 'inspect',
+      run({ program, semantic }) {
+        console.log(program.type, semantic.symbols.map(({ name }) => name))
+        return {}
+      },
     },
-  }],
+  ],
 })
+if (result.errors.length > 0) {
+  throw new Error(result.errors.map(({ message }) => message).join('\n'))
+}
 ~~~
 
 Semantic data is a read-only snapshot and does not update after mutation. Its
 node/scope/symbol/reference IDs belong only to that snapshot; they are not ESTree
-object IDs and are not stable across snapshots. Reprint and analyze the changed
-source when updated semantics are needed. No automatic hygienic renaming,
-binding repair or Babel-style scope maintenance is promised.
+object IDs and are not stable across snapshots. If you need updated semantics,
+place another callback plugin after the edit; it receives a fresh snapshot of
+the edited program. No automatic hygienic renaming, binding repair or
+Babel-style scope maintenance is promised.
 
 ### JavaScript and WASM plugins
 
@@ -248,12 +258,12 @@ native Program transaction and return diagnostics through errors.
 
 ### Code generation and maps
 
-generate({ filename, sourceText, program, comments, sourceType }, options?) uses
-native Oxc Codegen synchronously. Options are minify and sourcemap (both default
-false). It returns { code, map? }; the map is a parsed source-map object.
-transform passes the original source and filename through the pipeline to codegen.
-Maps refer to that source and retained spans; synthetic nodes with zero spans
-have no meaningful original location. Edited spans/ranges are not recalculated.
+Set `codegen: { minify: true, sourcemap: true }` in `transform` to minify output
+and request a source map; both options default to `false`. Read the emitted code
+from `result.code` and the optional version 3 source-map object from `result.map`.
+Codegen uses the original filename and source text. Maps refer to that source
+and retained spans; synthetic nodes with zero spans have no meaningful original
+location. Edited spans/ranges are not recalculated.
 
 Original comments are passed to native codegen. Ordinary comments without a native owner are attached to the surrounding source-backed statement or the Program; inline placement can change after edits. Expression-scoped compiler annotations are not reassigned to unrelated nodes. Minification and source maps use native Oxc options.
 

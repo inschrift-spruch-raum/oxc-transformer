@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { analyzeSync, parseSync } from '#src/index'
-import type { AnalyzeOptions } from '#src/index'
+import { parseSync } from '#src/parse'
+import type { ParseOptions } from '#src/parse'
+import { analyzeSync } from '#wasm/transformer.wasi'
 
 interface SourceCase {
   name: string
   filename: string
   source: string
-  options: Pick<AnalyzeOptions, 'lang' | 'sourceType'>
+  options: Pick<ParseOptions, 'lang' | 'sourceType'>
   sourceType: string
 }
 

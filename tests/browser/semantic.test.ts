@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { analyze, analyzeSync, bindingTarget, nativePlatform } from '#src/index'
+import { bindingTarget, transform } from '#src/index'
+import type { PluginOutput, SemanticSnapshot } from '#src/index'
 
 const source = 'const answer = 42\nconsole.log(answer, missing)'
 
@@ -9,31 +10,39 @@ describe('oxc-transformer browser binding', () => {
     expect.hasAssertions()
     expect(globalThis).toHaveProperty('crossOriginIsolated', true)
     expect(bindingTarget()).toBe('wasm32-wasi')
-    expect(nativePlatform()).toBe('wasm32-wasi')
   })
 
   it(
-    'keeps synchronous and asynchronous analysis consistent',
+    'exposes resolved and unresolved references to JavaScript plugins',
     { timeout: 30_000 },
     async () => {
       expect.hasAssertions()
-      const syncResult = analyzeSync('browser.ts', source, {
+      const snapshots: SemanticSnapshot[] = []
+      const result = await transform('browser.ts', source, {
         lang: 'ts',
         sourceType: 'module',
-      })
-      const asyncResult = await analyze('browser.ts', source, {
-        lang: 'ts',
-        sourceType: 'module',
+        plugins: [
+          {
+            name: 'inspect-semantics',
+            kind: 'js',
+            run({ semantic }): PluginOutput {
+              snapshots.push(semantic)
+              return {}
+            },
+          },
+        ],
       })
 
-      expect(asyncResult).toStrictEqual(syncResult)
-      expect(asyncResult.diagnostics).toStrictEqual([])
-      expect(asyncResult.symbols.map((symbol) => symbol.name)).toContain(
-        'answer',
+      const [semantic] = snapshots
+      expect(result.errors).toStrictEqual([])
+      expect(semantic?.diagnostics).toStrictEqual([])
+      expect(semantic?.symbols.map((symbol) => symbol.name)).toContain('answer')
+      expect(semantic?.references).toContainEqual(
+        expect.objectContaining({ name: 'answer', isUnresolved: false }),
       )
-      expect(
-        asyncResult.references.map((reference) => reference.name),
-      ).toContain('answer')
+      expect(semantic?.references).toContainEqual(
+        expect.objectContaining({ name: 'missing', isUnresolved: true }),
+      )
     },
   )
 })
