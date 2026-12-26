@@ -129,6 +129,7 @@ function testRootPackageContents(): void {
       'dist/wasm/wasi-worker-browser.mjs',
       'dist/wasm/wasi-worker.mjs',
       'README.zh.md',
+      'docs/api.zh.md',
       'docs/transformer-research.md',
       'LICENSE',
       'package.json',

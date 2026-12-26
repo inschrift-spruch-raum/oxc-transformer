@@ -43,6 +43,7 @@
     "dist/wasm/wasi-worker.mjs",
     "README.md",
     "README.zh.md",
+    "docs/api.zh.md",
     "docs/transformer-research.md",
     "LICENSE"
   ],

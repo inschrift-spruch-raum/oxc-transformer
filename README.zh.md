@@ -20,6 +20,22 @@ pnpm add oxc-transformer
 Node.js 要求 ^22.19.0 或 >=24.0.0。浏览器需要支持 ESM 的打包器及跨源隔离，
 详见浏览器章节。本地构建不会发布 npm 包，也不会推送 Git 远端。
 
+## 导出接口
+
+函数和类型都从 `oxc-transformer` 根入口按名称导入。查看[完整 API 树](docs/api.zh.md)，
+其中列出了函数签名、输入输出的结构，以及全部官方 Oxc 变换工厂。
+
+| 想做什么 | 用哪个 API |
+| --- | --- |
+| 按指定插件顺序变换源码 | `transform` |
+| 将源码解析为可修改的 ESTree `Program` | `parse` / `parseSync` |
+| 遍历或修改 AST | `traverse`、`createNode`、`isNode`、`visitorKeys` |
+| 将已有 AST 生成为代码 | `generate` |
+| 查看源码中的作用域、符号、引用 | `analyze` / `analyzeSync` |
+| 选择官方变换或查询目标环境的功能开关 | `oxc_transform_*` 工厂、`getOxcTargetFeatures` |
+| 接入独立 WASM 插件 | `createWasmPlugin` |
+| 确认当前加载的绑定 | `bindingTarget` / `nativePlatform` |
+
 ## 自定义变换
 
 ~~~ts
@@ -58,19 +74,7 @@ transform 因 JS 插件可异步而返回 Promise。generate 和官方 WASM pass
 当前线程同步执行；parse/analyze 也提供 worker 异步及同步接口。JS 回调在
 调用方 JS 环境执行。
 
-## 导出接口
-
-| 导出 | 用途 |
-| --- | --- |
-| parse / parseSync | Rust 解析器导出可修改的 Program、comments、errors、sourceType |
-| traverse | 支持 enter/exit 的 JS AST 遍历及强类型 NodePath |
-| createNode / isNode / visitorKeys | 创建合成节点、识别节点类型、官方子字段访问顺序 |
-| generate | 使用原生 Oxc Codegen；可选 minify/source map |
-| transform | 解析、按指定顺序执行插件，然后调用原生代码生成 |
-| oxc_transform_* | 单个官方 Oxc 变换 pass 的工厂 |
-| createWasmPlugin | 包装独立 WASM v1 插件和可选的调用方 resolver |
-| analyze / analyzeSync | 与 oxc-semantic 兼容的源码语义快照 |
-| bindingTarget / nativePlatform | 始终返回 wasm32-wasi |
+## 使用说明
 
 重新导出 @oxc-project/types 的全部节点类型，以及 NodeOf、NodePath、Visitor、
 TransformPlugin、TransformOptions 和结果类型。自有可选状态采用 undefined/

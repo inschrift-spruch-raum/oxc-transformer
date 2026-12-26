@@ -22,6 +22,23 @@ Node.js: ^22.19.0 or >=24.0.0. Browser applications need an ESM-aware bundler an
 cross-origin isolation; see the browser section. This repository does not publish
 or push anything as part of a local build.
 
+## Exported interfaces
+
+All functions and types are named exports from `oxc-transformer`. See the
+[complete API tree (中文)](docs/api.zh.md) for signatures, result shapes and every
+official Oxc pass factory.
+
+| What you want to do | Use |
+| --- | --- |
+| Transform source with an explicit plugin sequence | `transform` |
+| Parse source into a mutable ESTree `Program` | `parse` / `parseSync` |
+| Visit or edit the AST | `traverse`, `createNode`, `isNode`, `visitorKeys` |
+| Print an existing AST with native Oxc codegen | `generate` |
+| Inspect scopes, symbols and references in source | `analyze` / `analyzeSync` |
+| Select an official Oxc pass or inspect target feature gates | `oxc_transform_*` factories, `getOxcTargetFeatures` |
+| Adapt a standalone WASM plugin | `createWasmPlugin` |
+| Check the loaded binding flavor | `bindingTarget` / `nativePlatform` |
+
 ## Custom transform
 
 ~~~ts
@@ -62,19 +79,7 @@ official WASM passes run synchronously on the current thread; parse and analyze
 also have worker-backed async and synchronous variants. JavaScript callbacks
 run in the caller's JS realm.
 
-## Exported interfaces
-
-| Export | Role |
-| --- | --- |
-| parse / parseSync | Rust parser → mutable Oxc ESTree Program, comments, errors, sourceType |
-| traverse | JS enter/exit traversal with typed mutable NodePath objects |
-| createNode / isNode / visitorKeys | Typed synthetic-node construction, discriminator recognition, official child-field order |
-| generate | Native Oxc codegen from Program, comments and source metadata; optional minify/source map |
-| transform | Parse, run the explicit ordered plugin list, then native codegen |
-| oxc_transform_* | Factories for individual official Oxc transform passes |
-| createWasmPlugin | Wrap a standalone WASM v1 plugin and optional caller-owned resolver |
-| analyze / analyzeSync | Source-based semantic snapshot, compatible with oxc-semantic |
-| bindingTarget / nativePlatform | Always wasm32-wasi |
+## Working with the API
 
 All node types are re-exported from @oxc-project/types. NodeOf<'Identifier'> and
 other discriminator-specific unions are available, as are NodePath, Visitor,
