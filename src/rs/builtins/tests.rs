@@ -6,7 +6,7 @@ use oxc_semantic::SemanticBuilder;
 use oxc_span::SourceType;
 use oxc_transformer::TransformOptions;
 
-use super::{EnvironmentPass, OfficialPass, TargetFeatures};
+use super::passes::{EnvironmentPass, OfficialPass, TargetFeatures};
 use crate::codegen::{generate_program, OutputOptions};
 
 #[test]

@@ -7,7 +7,8 @@ use oxc_ast_visit::utf8_to_utf16::Utf8ToUtf16;
 use oxc_parser::{ParseOptions as OxcParseOptions, Parser};
 use oxc_semantic::SemanticBuilder;
 
-use crate::semantic::{collect_diagnostics, source_type, source_type_name, Diagnostic};
+use crate::diagnostics::{collect_diagnostics, Diagnostic};
+use crate::source::{source_type, source_type_name};
 
 #[napi(object)]
 #[derive(Default)]

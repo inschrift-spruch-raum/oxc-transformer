@@ -19,7 +19,8 @@ export default defineConfig({
   clean: true,
   deps: {
     dts: { neverBundle: true },
-    neverBundle: [/wasm[\\/]/],
+    // Keep only generated WASI imports external, not source WASM adapters.
+    neverBundle: [/^#wasm\//],
   },
   tsconfig: 'tsconfig.json',
 })

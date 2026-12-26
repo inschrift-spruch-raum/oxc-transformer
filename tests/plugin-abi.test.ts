@@ -9,7 +9,7 @@ import {
 } from '#src/index'
 import type { PluginOutput } from '#src/index'
 
-import { createPluginAbiV1 } from './fixtures/plugin-abi-v1.mjs'
+import { createPluginAbiV1 } from './fixtures/plugin-abi.mjs'
 
 const TEST_TIMEOUT = 30_000
 const EXPECTED_COMMENTS = 1

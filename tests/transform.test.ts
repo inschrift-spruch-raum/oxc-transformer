@@ -7,7 +7,7 @@ import {
   traverse,
 } from '#src/index'
 import type { PluginOutput } from '#src/index'
-import { parseSync } from '#src/parse'
+import { parseSync } from '#src/wasi'
 
 const SOURCE = 'export const answer: number = 42; console.log(answer)'
 const ORIGINAL_LITERAL = 42

@@ -293,7 +293,3 @@ impl OfficialPass {
         Ok(Transformer::new(allocator, filename, &selected).build_with_scoping(scoping, program))
     }
 }
-
-#[cfg(test)]
-#[path = "official_test.rs"]
-mod tests;

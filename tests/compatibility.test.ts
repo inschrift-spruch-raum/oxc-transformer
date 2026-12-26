@@ -11,7 +11,7 @@ import {
   transform,
   visitorKeys,
 } from '#src/index'
-import { parse, parseSync } from '#src/parse'
+import { parse, parseSync } from '#src/wasi'
 import { analyzeSync } from '#wasm/transformer.wasi'
 
 const jsSource =

@@ -328,6 +328,11 @@ module does not sandbox it, and a site’s Content Security Policy may block it.
 
 ## Development and release checks
 
+The [TypeScript entry point](src/ts/index.ts) exports the public API. AST helpers
+and traversal live in [ast/](src/ts/ast/), and plugin contracts and execution live
+in [plugins/](src/ts/plugins/). The [WASI adapter](src/ts/wasi.ts) connects the
+pipeline to [Rust](src/rs/) for parsing, semantics, built-in passes and codegen.
+
 ~~~sh
 pnpm install --frozen-lockfile
 rustup target add wasm32-wasip1-threads

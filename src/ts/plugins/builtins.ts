@@ -1,45 +1,17 @@
-import { targetFeaturesSync, transformAstSync } from '#wasm/transformer.wasi'
-import type {
-  OfficialTargetFeatures,
-  OfficialTransformOptions,
-} from '#wasm/transformer.wasi'
+import { applyBuiltinPass } from '#src/wasi'
+import type { OfficialTransformOptions } from '#wasm/transformer.wasi'
 
-import { deserializeProgram, forNativeProgram } from './ast.ts'
-import { createScopedWasmPlugin } from './plugin-dispatch.ts'
-import type { TransformPlugin } from './plugin-dispatch.ts'
+import type { TransformPlugin } from './contract.ts'
+import { createScopedWasmPlugin } from './dispatch.ts'
 
 type OfficialFactory = (options?: OfficialTransformOptions) => TransformPlugin
 
 function factory(pass: string): OfficialFactory {
   const name = `oxc_transform_${pass}`
   return (options) =>
-    createScopedWasmPlugin(name, (input) => {
-      const { filename, sourceText, program, comments, sourceMode } = input
-      const result = transformAstSync(
-        filename,
-        sourceText,
-        forNativeProgram(program),
-        comments,
-        sourceMode,
-        name,
-        options,
-      )
-      return {
-        program: deserializeProgram(result.astJson),
-        sourceMode: result.sourceType,
-        diagnostics: result.errors,
-      }
-    })
-}
-
-/** Oxc feature gates for the requested target; not a runnable plugin sequence. */
-function getOxcTargetFeatures(
-  targets: string | readonly string[],
-): OfficialTargetFeatures {
-  if (typeof targets === 'string') {
-    return targetFeaturesSync([targets])
-  }
-  return targetFeaturesSync([...targets])
+    createScopedWasmPlugin(name, (input) =>
+      applyBuiltinPass(input, name, options),
+    )
 }
 
 const typeScript = factory('typescript')
@@ -87,8 +59,8 @@ export type {
   OfficialTargetFeatures,
   OfficialTransformOptions,
 } from '#wasm/transformer.wasi'
+export { getOxcTargetFeatures } from '#src/wasi'
 export {
-  getOxcTargetFeatures,
   typeScript as oxc_transform_typescript,
   decorators as oxc_transform_decorators,
   typeScriptDecorators as oxc_transform_typescript_decorators,

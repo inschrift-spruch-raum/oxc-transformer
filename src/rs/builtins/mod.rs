@@ -6,122 +6,20 @@ use napi::{
 };
 use napi_derive::napi;
 use oxc_allocator::Allocator;
-use oxc_ast::ast::Program;
 use oxc_ast_visit::utf8_to_utf16::Utf8ToUtf16;
-use oxc_from_estree::{from_estree, Options};
 use oxc_semantic::SemanticBuilder;
-use oxc_span::SourceType;
 use oxc_transformer::{JsxOptions, JsxRuntime, TransformOptions};
 
-use crate::codegen::{attach_output_comments, generate_program, OutputOptions};
-use crate::official::{OfficialPass, TargetFeatures};
-use crate::semantic::{
-    analyze_program, collect_diagnostics, source_type, source_type_name, AnalyzeResult, Diagnostic,
-    DiagnosticSeverity,
-};
+use crate::diagnostics::{collect_diagnostics, Diagnostic, DiagnosticSeverity};
+use crate::estree::import_program;
+use crate::source::source_type_name;
 
-fn import_program<'arena>(
-    env: &Env,
-    allocator: &'arena Allocator,
-    source_text: Utf16String,
-    program: Object<'_>,
-    comments: Array<'_>,
-    source_mode: &str,
-) -> Result<Program<'arena>> {
-    let ts = if source_mode == "dts" {
-        SourceType::d_ts().with_unambiguous(true)
-    } else {
-        let (language, module) = source_mode
-            .split_once('/')
-            .filter(|(language, module)| {
-                matches!(*language, "js" | "jsx" | "ts" | "tsx" | "dts")
-                    && matches!(*module, "script" | "module" | "commonjs")
-            })
-            .ok_or_else(|| Error::from_reason("Invalid Oxc Program source mode"))?;
-        source_type("", Some(language), Some(module))
-    };
-    from_estree(
-        env,
-        program,
-        Some(comments),
-        Some(source_text),
-        allocator,
-        &Options {
-            source_type: ts,
-            ..Options::default()
-        },
-    )
-}
+mod passes;
 
-#[napi]
-pub fn analyze_ast_sync(
-    env: Env,
-    filename: String,
-    source_text: Utf16String,
-    #[napi(ts_arg_type = "object")] program: Object<'_>,
-    #[napi(ts_arg_type = "readonly Comment[]")] comments: Array<'_>,
-    source_mode: String,
-) -> Result<AnalyzeResult> {
-    let allocator = Allocator::default();
-    let program = import_program(
-        &env,
-        &allocator,
-        source_text,
-        program,
-        comments,
-        &source_mode,
-    )?;
-    Ok(analyze_program(&filename, &program, true))
-}
+#[cfg(test)]
+mod tests;
 
-/// Options for the final native Oxc code generation stage of `transform`.
-#[napi(object)]
-#[derive(Default)]
-pub struct CodegenOptions {
-    pub minify: Option<bool>,
-    pub sourcemap: Option<bool>,
-}
-
-#[napi(object)]
-pub struct NativeCodegenResult {
-    pub code: String,
-    pub map: Option<String>,
-}
-
-#[napi]
-pub fn generate_ast_sync(
-    env: Env,
-    filename: String,
-    source_text: Utf16String,
-    #[napi(ts_arg_type = "object")] program: Object<'_>,
-    #[napi(ts_arg_type = "readonly Comment[]")] comments: Array<'_>,
-    source_mode: String,
-    options: Option<CodegenOptions>,
-) -> Result<NativeCodegenResult> {
-    let allocator = Allocator::default();
-    let mut program = import_program(
-        &env,
-        &allocator,
-        source_text,
-        program,
-        comments,
-        &source_mode,
-    )?;
-    attach_output_comments(&mut program);
-    let options = options.unwrap_or_default();
-    let output = generate_program(
-        &program,
-        Path::new(&filename),
-        OutputOptions {
-            minify: options.minify.unwrap_or(false),
-            sourcemap: options.sourcemap.unwrap_or(false),
-        },
-    );
-    Ok(NativeCodegenResult {
-        code: output.code,
-        map: output.map,
-    })
-}
+use self::passes::{OfficialPass, TargetFeatures};
 
 #[napi(object)]
 #[derive(Default)]

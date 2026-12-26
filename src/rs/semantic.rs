@@ -1,15 +1,20 @@
-use std::{mem, sync::Arc};
+use std::mem;
 
-use napi::{bindgen_prelude::AsyncTask, Task};
+use napi::{
+    bindgen_prelude::{Array, AsyncTask, Object, Utf16String},
+    Env, Result, Task,
+};
 use napi_derive::napi;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::Program;
 use oxc_ast_visit::utf8_to_utf16::Utf8ToUtf16;
-use oxc_diagnostics::{NamedSource, OxcDiagnostic, Severity};
 use oxc_parser::Parser;
 use oxc_semantic::SemanticBuilder;
-use oxc_span::{SourceType, Span};
 use oxc_syntax::{reference::ReferenceFlags, scope::ScopeFlags, symbol::SymbolFlags};
+
+use crate::diagnostics::{collect_diagnostics, Diagnostic};
+use crate::estree::import_program;
+use crate::source::{source_type, source_type_name, utf16_range, Range};
 
 /// Control how Oxc parses source and returns references.
 #[napi(object)]
@@ -23,50 +28,6 @@ pub struct AnalyzeOptions {
     pub source_type: Option<String>,
     /// Include references without a resolved symbol. Defaults to true.
     pub include_unresolved: Option<bool>,
-}
-
-/// Zero-based, end-exclusive UTF-16 code-unit offsets.
-#[napi(object)]
-pub struct Range {
-    /// Offset of the first code unit.
-    pub start: u32,
-    /// Offset immediately after the last code unit.
-    pub end: u32,
-}
-
-/// A diagnostic label with UTF-16 offsets into the analyzed source.
-#[napi(object)]
-pub struct DiagnosticLabel {
-    /// Explanation attached to this label, when supplied by Oxc.
-    pub message: Option<String>,
-    /// Zero-based start offset.
-    pub start: u32,
-    /// End-exclusive offset.
-    pub end: u32,
-}
-
-/// Oxc diagnostic severity, projected for the WASI binding.
-#[napi(string_enum)]
-pub enum DiagnosticSeverity {
-    Error,
-    Warning,
-    Advice,
-}
-
-/// Parser or semantic diagnostic in Oxc NAPI-compatible form.
-#[napi(object)]
-pub struct Diagnostic {
-    /// Oxc diagnostic severity, exposed as its generated string-literal union.
-    #[napi(ts_type = "`${DiagnosticSeverity}`")]
-    pub severity: DiagnosticSeverity,
-    /// Main diagnostic message.
-    pub message: String,
-    /// Source labels with UTF-16 offsets.
-    pub labels: Vec<DiagnosticLabel>,
-    /// Suggested action, when Oxc provides one.
-    pub help_message: Option<String>,
-    /// Rendered source excerpt, when available.
-    pub codeframe: Option<String>,
 }
 
 /// One lexical scope in Oxc's semantic graph.
@@ -143,60 +104,6 @@ pub struct AnalyzeResult {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// Infer grammar from the filename and the overrides shared by all source operations.
-pub(crate) fn source_type(
-    filename: &str,
-    lang: Option<&str>,
-    module_kind: Option<&str>,
-) -> SourceType {
-    let inferred = SourceType::from_path(filename.replace('\\', "/")).ok();
-    let ty = match lang {
-        Some("js") => inferred
-            .unwrap_or_else(SourceType::unambiguous)
-            .with_javascript(true)
-            .with_standard(true),
-        Some("jsx") => inferred
-            .unwrap_or_else(|| SourceType::jsx().with_unambiguous(true))
-            .with_javascript(true)
-            .with_jsx(true),
-        Some("ts") => inferred
-            .unwrap_or_else(SourceType::ts)
-            .with_typescript(true)
-            .with_standard(true),
-        Some("tsx") => inferred
-            .unwrap_or_else(SourceType::tsx)
-            .with_typescript(true)
-            .with_jsx(true),
-        Some("dts") => inferred
-            .unwrap_or_else(SourceType::d_ts)
-            .with_typescript_definition(true)
-            .with_standard(true),
-        _ => inferred.unwrap_or_default(),
-    };
-    match module_kind {
-        Some("script") => ty.with_script(true),
-        Some("module") => ty.with_module(true),
-        Some("commonjs") => ty.with_commonjs(true),
-        Some("unambiguous") => ty.with_unambiguous(true),
-        _ => ty,
-    }
-}
-
-fn range(span: Span) -> Range {
-    Range {
-        start: span.start,
-        end: span.end,
-    }
-}
-
-fn utf16_range(source: &Utf8ToUtf16, value: Span) -> Range {
-    let mut span = value;
-    if let Some(mut converter) = source.converter() {
-        converter.convert_span(&mut span);
-    }
-    range(span)
-}
-
 fn flags<T: std::fmt::Debug>(value: T) -> Vec<String> {
     let debug = format!("{value:?}");
     let contents = debug
@@ -218,59 +125,6 @@ fn flag_names<T: std::fmt::Debug>(value: T, is_empty: impl FnOnce(&T) -> bool) -
     } else {
         flags(value)
     }
-}
-
-fn diagnostic(
-    value: OxcDiagnostic,
-    source: &Utf8ToUtf16,
-    named_source: &Arc<NamedSource<String>>,
-) -> Diagnostic {
-    let codeframe = value
-        .clone()
-        .render_with_source_code(Arc::clone(named_source));
-    let inner = value.inner_owned();
-    let labels = inner
-        .labels
-        .iter()
-        .map(|label| {
-            let range = utf16_range(source, label.span());
-            DiagnosticLabel {
-                message: label.label().map(str::to_owned),
-                start: range.start,
-                end: range.end,
-            }
-        })
-        .collect();
-    Diagnostic {
-        severity: match inner.severity {
-            Severity::Error => DiagnosticSeverity::Error,
-            Severity::Warning => DiagnosticSeverity::Warning,
-            Severity::Advice => DiagnosticSeverity::Advice,
-        },
-        message: inner.message.into_owned(),
-        labels,
-        help_message: inner.help.map(Into::into),
-        codeframe: Some(codeframe),
-    }
-}
-
-pub(crate) fn collect_diagnostics(
-    values: impl IntoIterator<Item = OxcDiagnostic>,
-    source: &Utf8ToUtf16,
-    filename: &str,
-    source_text: &str,
-) -> Vec<Diagnostic> {
-    let mut values = values.into_iter().peekable();
-    if values.peek().is_none() {
-        return Vec::new();
-    }
-    let named_source = Arc::new(NamedSource::new(
-        filename.to_owned(),
-        source_text.to_owned(),
-    ));
-    values
-        .map(|value| diagnostic(value, source, &named_source))
-        .collect()
 }
 
 fn analyze_impl(filename: &str, source_text: &str, options: AnalyzeOptions) -> AnalyzeResult {
@@ -380,26 +234,6 @@ pub(crate) fn analyze_program(
     }
 }
 
-pub(crate) fn source_type_name(value: SourceType) -> String {
-    if value.is_typescript_definition() {
-        return "dts".to_owned();
-    }
-    let language = if value.is_typescript() { "ts" } else { "js" };
-    let language = if value.is_jsx() {
-        format!("{language}x")
-    } else {
-        language.to_owned()
-    };
-    let module = if value.is_script() {
-        "script"
-    } else if value.is_commonjs() {
-        "commonjs"
-    } else {
-        "module"
-    };
-    format!("{language}/{module}")
-}
-
 #[napi]
 pub fn analyze_sync(
     filename: String,
@@ -448,6 +282,22 @@ pub fn analyze(
 }
 
 #[napi]
-pub fn binding_target() -> String {
-    "wasm32-wasi".to_owned()
+pub fn analyze_ast_sync(
+    env: Env,
+    filename: String,
+    source_text: Utf16String,
+    #[napi(ts_arg_type = "object")] program: Object<'_>,
+    #[napi(ts_arg_type = "readonly Comment[]")] comments: Array<'_>,
+    source_mode: String,
+) -> Result<AnalyzeResult> {
+    let allocator = Allocator::default();
+    let program = import_program(
+        &env,
+        &allocator,
+        source_text,
+        program,
+        comments,
+        &source_mode,
+    )?;
+    Ok(analyze_program(&filename, &program, true))
 }

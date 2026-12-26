@@ -125,7 +125,9 @@ interface TransformResult {
   `{ start, end }`。AST、注释、诊断标签和语义位置均使用零起点、末尾不含的 UTF-16 码元偏移，可直接用于
   `String.slice`。
 
-依据：[变换参数、结果和流水线](../src/ts/transform.ts)、[执行与诊断](../src/ts/plugin-dispatch.ts)、[解析选项](../src/rs/parse.rs#L12-L25)、[语法推断](../src/rs/semantic.rs#L146-L183)、[完整源码模式](../src/rs/semantic.rs#L383-L401)、[诊断与位置 DTO](../src/rs/semantic.rs#L28-L70)。
+依据：[变换参数、结果和流水线](../src/ts/transform.ts)、[执行与诊断](../src/ts/plugins/dispatch.ts)、
+[解析选项](../src/rs/parse.rs#L13-L26)、[语法推断](../src/rs/source.rs#L15-L52)、
+[完整源码模式](../src/rs/source.rs#L70-L88)、[诊断 DTO](../src/rs/diagnostics.rs#L9-L42)、[位置 DTO](../src/rs/source.rs#L6-L13)。
 
 ### 代码生成与 source map
 
@@ -135,7 +137,8 @@ interface TransformResult {
 是可选的版本 3 `SourceMap` 对象（`version`、`sources`、`names`、`mappings`；可选
 `file`、`sourceRoot`、`sourcesContent`、`ignoreList`）。映射使用原始文件名、源码和保留的节点位置；合成节点的零 span 没有有意义的原始位置，修改 AST 也不重算坐标。
 
-依据：[SourceMap 对象](../src/ts/generate.ts#L9-L21)、[代码生成选项与源文件名](../src/rs/bridge.rs#L77-L123)、[Oxc Codegen 配置](../src/rs/codegen.rs#L75-L92)。
+依据：[SourceMap 对象](../src/ts/wasi.ts#L218-L230)、[代码生成选项与源文件名](../src/rs/codegen.rs#L102-L149)、
+[Oxc Codegen 配置](../src/rs/codegen.rs#L83-L100)。
 
 ### 迁移提示
 
@@ -171,7 +174,7 @@ traverse(program: Program, visitor: Visitor): Program
   跳过子节点但保留退出回调；`stop()`
   立即停止。离开该路径后不要再用它修改。`traverse` 返回可能已被替换的根。
 
-依据：[节点助手](../src/ts/ast.ts#L10-L64)、[遍历](../src/ts/traverse.ts#L8-L40)、[访问顺序与根返回值](../src/ts/traverse.ts#L99-L161)、[路径类型与修改限制](../src/ts/path.ts#L5-L25)、[路径实现](../src/ts/path.ts#L76-L121)。
+依据：[节点助手](../src/ts/ast/nodes.ts#L5-L59)、[访问器类型、遍历与路径修改](../src/ts/ast/traverse.ts)。
 
 下面在插件内遍历当前 `Program`，删除仅有标识符的表达式语句，并请求输出 source
 map。
@@ -233,7 +236,8 @@ interface TransformPlugin {
 `{ program?: Program; diagnostics?: readonly Diagnostic[] }`：不替换根的 JS 插件可以返回
 `{}`，但不能不返回结果对象。内置 Oxc 变换可以在同一次 Rust 调用中完成语义分析和变换。
 
-依据：[插件接口、结果校验和调度](../src/ts/plugin-dispatch.ts)、[原生分析与变换](../src/rs/bridge.rs#L216-L272)。
+依据：[插件接口与结果校验](../src/ts/plugins/contract.ts)、[调度](../src/ts/plugins/dispatch.ts)、
+[原生分析与变换](../src/rs/builtins/mod.rs#L114-L170)。
 
 ### 读取语义快照
 
@@ -248,7 +252,8 @@ interface TransformPlugin {
 
 快照的类型是深只读的，不会随 AST 编辑而更新；其中的 ID 不是 ESTree 对象 ID，也不能跨快照使用。要读取更新后的语义，请在修改 AST 的插件之后安排另一个回调插件，它会收到基于编辑后 AST 的新快照。
 
-依据：[回调参数与快照](../src/ts/plugin-dispatch.ts#L7-L45)、[Rust 语义 DTO](../src/rs/semantic.rs#L72-L144)、[语义 ID 的构造](../src/rs/semantic.rs#L303-L381)。
+依据：[回调参数与快照类型](../src/ts/plugins/contract.ts#L7-L33)、[快照计算](../src/ts/plugins/dispatch.ts#L85-L115)、
+[Rust 语义 DTO](../src/rs/semantic.rs#L33-L105)、[语义 ID 的构造](../src/rs/semantic.rs#L158-L235)。
 
 ### 独立 WASM 插件工厂
 
@@ -271,7 +276,8 @@ createWasmPlugin<Source>(
 `oxc_plugin_transform(pointer, byteLength)`；每次调用重新实例化。JSON 请求携带
 `PluginInput` 数据及可选的
 `options`；要将 WASM 内的 AST 修改传回流水线，须在响应中返回
-`program`。载荷大小限制不等于运行资源隔离，只应运行信任的模块。依据：[公开重载和加载协议](../src/ts/wasm-plugin.ts)、[请求字段和载荷校验](../src/ts/plugin-wire.ts#L302-L335)。
+`program`。载荷大小限制不等于运行资源隔离，只应运行信任的模块。依据：
+[公开重载和加载协议](../src/ts/plugins/wasm/adapter.ts)、[请求字段和载荷校验](../src/ts/plugins/wasm/wire.ts#L302-L335)。
 
 ### 官方 Oxc 工厂与目标查询
 
@@ -315,14 +321,17 @@ if (result.errors.length)
 console.log(result.code)
 ```
 
-依据：[工厂和目标查询](../src/ts/official-plugins.ts)、[Rust 特性映射](../src/rs/official.rs#L72-L119)、[官方选项](../src/rs/bridge.rs#L125-L205)、[组合与执行约束](../src/rs/official.rs#L181-L295)。
+依据：[工厂和目标查询](../src/ts/plugins/builtins.ts)、[Rust 特性映射](../src/rs/builtins/passes.rs#L72-L119)、
+[官方选项](../src/rs/builtins/mod.rs#L24-L105)、[组合与执行约束](../src/rs/builtins/passes.rs#L181-L295)。
 
 ## 运行环境与内部边界
 
 - `bindingTarget(): BindingTarget` 在 Node.js 和浏览器中均返回
   `"wasm32-wasi"`。浏览器打包和隔离要求见
-  [README 的浏览器章节](../README.zh.md#浏览器)。依据：[环境方法](../src/ts/index.ts#L5-L12)、[BindingTarget](../src/ts/types.ts#L1-L2)、[Rust 返回值](../src/rs/semantic.rs#L450-L453)。
+  [README 的浏览器章节](../README.zh.md#浏览器)。依据：
+  [环境方法与 BindingTarget](../src/ts/wasi.ts#L24-L34)、[Rust 返回值](../src/rs/lib.rs#L11-L14)。
 - 包的公共声明入口是 `dist/lib/index.d.ts`。`#wasm/transformer.wasi`
   是内部映射，指向自动生成的 WASI 声明和加载器，不是使用者入口。原生中间结果中的
   `astJson`、JSON 字符串形式的 `map`
-  不会从根入口公开。依据：[内部 imports 映射](../package.json#L27-L35)、[公开 exports 映射](../package.json#L62-L68)、[原生桥接](../src/rs/bridge.rs)、[公开导出边界](../src/ts/index.ts)。
+  不会从根入口公开。依据：[内部 imports 映射](../package.json#L27-L35)、[公开 exports 映射](../package.json#L62-L68)、
+  [WASI 适配层](../src/ts/wasi.ts)、[ESTree 导入](../src/rs/estree.rs)、[公开导出边界](../src/ts/index.ts)。

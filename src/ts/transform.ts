@@ -1,12 +1,12 @@
-import { analyzeAstSync } from '#wasm/transformer.wasi'
-
-import { forNativeProgram } from './ast.ts'
-import { generate } from './generate.ts'
-import type { CodegenOptions, GenerateResult } from './generate.ts'
-import { parse } from './parse.ts'
-import type { ParseOptions, ParseResult } from './parse.ts'
-import { dispatchPlugins } from './plugin-dispatch.ts'
-import type { TransformPlugin } from './plugin-dispatch.ts'
+import type { TransformPlugin } from './plugins/contract.ts'
+import { dispatchPlugins } from './plugins/dispatch.ts'
+import { analyzeProgram, generate, parse } from './wasi.ts'
+import type {
+  CodegenOptions,
+  GenerateResult,
+  ParseOptions,
+  ParseResult,
+} from './wasi.ts'
 
 /** Configure parsing, the sole ordered plugin sequence and native codegen. */
 interface TransformOptions extends Omit<
@@ -60,17 +60,10 @@ async function transform(
       sourceMode: parsed.sourceType,
     },
     sequence,
-    (current, mode) =>
-      analyzeAstSync(
-        filename,
-        sourceText,
-        forNativeProgram(current),
-        comments,
-        mode,
-      ),
+    analyzeProgram,
   )
   const generated = generate(
-    { filename, sourceText, program, comments, sourceType: sourceMode },
+    { filename, sourceText, program, comments, sourceMode },
     codegen,
   )
   return {

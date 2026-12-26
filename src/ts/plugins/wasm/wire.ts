@@ -1,6 +1,6 @@
-import { isNode, isRecord } from './ast.ts'
-import { decodePluginOutput } from './plugin-dispatch.ts'
-import type { PluginInput, PluginOutput } from './plugin-dispatch.ts'
+import { isNode, isRecord } from '#src/ast/nodes'
+import { decodePluginOutput } from '#src/plugins/contract'
+import type { PluginInput, PluginOutput } from '#src/plugins/contract'
 
 /** Maximum UTF-8 encoded plugin request or response size (16 MiB). */
 const MAX_PLUGIN_BYTES = 16_777_216

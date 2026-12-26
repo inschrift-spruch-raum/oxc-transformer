@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseSync } from '#src/parse'
-import type { ParseOptions } from '#src/parse'
+import { parseSync } from '#src/wasi'
+import type { ParseOptions } from '#src/wasi'
 import { analyzeSync } from '#wasm/transformer.wasi'
 
 interface SourceCase {

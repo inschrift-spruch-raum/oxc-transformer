@@ -2,12 +2,13 @@ import type {
   PluginInput,
   PluginOutput,
   TransformPlugin,
-} from './plugin-dispatch.ts'
+} from '#src/plugins/contract'
+
 import {
   MAX_PLUGIN_BYTES,
   decodePluginResponse,
   encodePluginRequest,
-} from './plugin-wire.ts'
+} from './wire.ts'
 
 const ABI_VERSION = 1
 const ALLOC_PARAMETERS = 1

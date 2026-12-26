@@ -289,6 +289,11 @@ pnpm exec vite --config vitest.config.ts --host 127.0.0.1 --port 5178 --strictPo
 
 ## 开发与发布检查
 
+[TypeScript 根入口](src/ts/index.ts) 导出公开 API。[ast/](src/ts/ast/) 负责
+节点工具与遍历，[plugins/](src/ts/plugins/) 负责插件契约与执行。
+[WASI 适配层](src/ts/wasi.ts) 将流水线接到 [Rust](src/rs/) 实现，完成解析、
+语义分析、内置 pass 和代码生成。
+
 ~~~sh
 pnpm install --frozen-lockfile
 rustup target add wasm32-wasip1-threads
