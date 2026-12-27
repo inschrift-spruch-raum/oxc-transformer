@@ -23,7 +23,7 @@
   },
   "type": "module",
   "packageManager": "pnpm@11.7.0",
-  "version": "0.2.0",
+  "version": "0.2.5",
   "imports": {
     "#wasm/transformer.wasi": {
       "types": "./dist/wasm/transformer.wasi.d.cts",

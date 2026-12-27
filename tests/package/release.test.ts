@@ -94,7 +94,11 @@ function testWasiTargetConfiguration(): void {
 
   const manifest = readJson('package.json', isRootManifest)
 
-  expect(manifest.version).toBe('0.2.0')
+  const cargoManifest = readFileSync('Cargo.toml', 'utf8')
+  const cargoVersion = /^version = "(?<version>[^"\r\n]+)"$/mu.exec(
+    cargoManifest,
+  )?.groups?.version
+  expect(manifest.version).toBe(cargoVersion)
   expect(manifest.napi.targets).toStrictEqual(['wasm32-wasip1-threads'])
 }
 
